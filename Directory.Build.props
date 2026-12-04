@@ -1,0 +1,20 @@
+<Project>
+
+  <!--
+    Settings shared by every project in the solution.
+    Kept in one place so conventions (nullable, warnings-as-errors) are
+    enforced uniformly and can't drift project by project.
+  -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- CLAUDE.md "Definition of done": builds with no warnings. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <!-- Deterministic builds help reproducibility in CI. -->
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+</Project>
