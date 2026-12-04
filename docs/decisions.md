@@ -5,6 +5,40 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-04 — Database infrastructure: docker-compose, EF tooling, InitialCreate
+
+**Decision.** Added local database infrastructure and the first migration.
+
+- **`infra/docker-compose.yml`** runs **SQL Server 2022** (Developer edition) on
+  `localhost:1433`, with a named volume for data and a `sqlcmd` healthcheck. The
+  SA password is **not committed**: it comes from `infra/.env` (gitignored);
+  `infra/.env.example` is the template. `.gitignore` was given a negation so the
+  example is tracked while real `.env` files are not.
+
+- **Pinned EF tool.** The machine's global `dotnet ef` is **10.x**, which can't
+  load the Roslyn assembly (`Microsoft.CodeAnalysis.Workspaces 4.5.0.0`) that the
+  EF Core **8** design package needs — `migrations add` failed. Fixed by pinning a
+  **local** `dotnet-ef` **8.0.11** in `.config/dotnet-tools.json` (restore with
+  `dotnet tool restore`). Reproducible in CI; no reliance on a global tool.
+  *Alternative:* upgrade everything to EF Core 10 — rejected, it conflicts with
+  the `net8.0` target.
+
+- **Design-time factory.** `AppDbContextFactory` (`IDesignTimeDbContextFactory`)
+  lets the EF tools build the context without starting the web host. It reads the
+  connection string from `ConnectionStrings__Default` (env var), falling back to a
+  placeholder that is fine for `migrations add` (model only; no DB connection).
+  *Alternative:* let EF build the app's host — rejected as more fragile, since the
+  context constructor needs `ITenantContext` from DI.
+
+- **`InitialCreate` migration** creates `Tenants` (root, no `TenantId`),
+  `Memberships` (unique `(TenantId, UserId)`), `Projects`, and `Tasks` (FK to
+  `Projects`, cascade delete; indexes on `TenantId`). Enums are stored as `int`.
+  Validated offline by generating an idempotent SQL script; **not yet applied** —
+  Docker Desktop's daemon is not running on this machine, so `database update`
+  and the Testcontainers isolation test are pending a running Docker.
+
+---
+
 ## 2026-12-04 — Multi-tenancy infrastructure (the critical safety layer)
 
 **Decision.** Implemented tenant isolation across three pieces:

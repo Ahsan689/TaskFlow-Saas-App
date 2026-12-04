@@ -1,0 +1,32 @@
+name: taskflow
+
+# Local development dependencies. Start with:
+#   cd infra
+#   cp .env.example .env     # then edit .env and set a strong password
+#   docker compose up -d
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: taskflow-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?set MSSQL_SA_PASSWORD in infra/.env}"
+      MSSQL_PID: "Developer"
+    ports:
+      - "1433:1433"
+    volumes:
+      - taskflow-sqldata:/var/opt/mssql
+    healthcheck:
+      # sqlcmd lives under mssql-tools18 on the 2022 image; -C trusts the dev cert.
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  taskflow-sqldata:

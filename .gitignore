@@ -23,6 +23,9 @@ TestResults/
 # Never commit real secrets. Use `dotnet user-secrets` or environment variables.
 *.env
 .env.*
+# ...but keep committed example templates.
+!.env.example
+!**/.env.example
 appsettings.*.local.json
 secrets.json
 
