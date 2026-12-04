@@ -5,6 +5,56 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-04 — Multi-tenancy infrastructure (the critical safety layer)
+
+**Decision.** Implemented tenant isolation across three pieces:
+
+1. **`ITenantContext`** (Application) — the single source of the current
+   `TenantId`/`UserId`. Implemented by **`HttpTenantContext`** (Api), which reads
+   them from the request's JWT claims (`tenant_id` and `NameIdentifier`). Returns
+   `null` until auth is wired, i.e. an anonymous request.
+
+2. **`AppDbContext`** (Infrastructure) — EF Core **global query filters**
+   (`TenantId == CurrentTenantId`) on every `ITenantEntity` (`Membership`,
+   `Project`, `TaskItem`). The filter references `CurrentTenantId`, a property on
+   the context, so EF re-evaluates it per query instead of caching a value. With
+   no current tenant, `CurrentTenantId` is `Guid.Empty`, so scoped queries return
+   nothing — fail safe. `Tenant` (the root) is deliberately unfiltered.
+
+3. **`TenancySaveChangesInterceptor`** (Infrastructure) — on insert, forces
+   `TenantId` from the current tenant (overriding caller input); with no ambient
+   tenant it requires `TenantId` to be set explicitly, else throws (signup/webhook
+   path). On update, rejects any change to `TenantId`. Stamps
+   `CreatedAtUtc`/`UpdatedAtUtc` and prevents `CreatedAtUtc` from being rewritten.
+   Uses `TimeProvider` (built-in, no new dependency) so tests control the clock.
+
+**Why "force from context".** The strictest reading of rule 2 ("TenantId comes
+only from the token"): a caller can never pick the tenant. A side benefit is that
+a task and its project always get the same tenant in the authenticated path,
+keeping the denormalized `TenantId` consistent.
+
+**Alternative considered.** Set `TenantId` only when empty (trust caller
+otherwise). Rejected — it would let a bug or malicious body choose the tenant.
+
+**Dependencies added.** `Microsoft.EntityFrameworkCore.SqlServer` 8.0.11
+(Infrastructure) and `Microsoft.EntityFrameworkCore.InMemory` 8.0.11 (Tests.Unit).
+Both core to the documented stack.
+
+**Deviation from the reference list.** `Tests.Unit` now also references
+`Infrastructure` so the interceptor and query filters can be tested at unit speed
+with the in-memory provider (no Docker/SQL). Real-database isolation guarantees
+still get Testcontainers integration tests later.
+
+**Secrets.** No connection-string password is committed. `appsettings.json` has an
+empty `Default`; `appsettings.Development.json` holds a *template* with the
+password placeholdered and a note to set the real value via `dotnet user-secrets`.
+
+Tests: 8 new tests cover set-from-context, override-caller-input, fail-closed,
+audit stamping, reject-TenantId-change, and query-filter scoping. 31 unit tests
+pass; build is 0 warnings.
+
+---
+
 ## 2026-12-04 — Domain foundation: entities, keys, and encapsulation
 
 **Decision.** Added the Domain layer: `Entity` base (with `Id`), the
