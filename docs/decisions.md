@@ -5,6 +5,45 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-04 — Domain foundation: entities, keys, and encapsulation
+
+**Decision.** Added the Domain layer: `Entity` base (with `Id`), the
+`ITenantEntity` and `IAuditableEntity` marker interfaces, a `DomainException`,
+the enums (`TenantRole`, `PlanType`, `ProjectStatus`, `TaskItemStatus`), and the
+first entities (`Tenant`, `Membership`, `Project`, `TaskItem`). Four choices
+worth recording:
+
+1. **`Guid` primary keys.** Non-sequential, non-guessable ids support the
+   "return 404, not 403" isolation rule (ids can't be enumerated). *Alternative:*
+   `int` identity keys — simpler and better for SQL Server's clustered index, but
+   enumerable. *Follow-up:* to avoid index fragmentation, configure sequential
+   GUIDs (`NEWSEQUENTIALID()` / a sequential-GUID value generator) at the EF
+   mapping step.
+
+2. **Light-rich entities.** Private setters + constructors/methods that guard
+   basic invariants (non-empty name, non-empty ids). Heavier *business policy*
+   (plan limits, permission checks) lives in Application services, per CLAUDE.md
+   ("keep business logic in services so the agent can call them as tools").
+   *Alternative:* anemic entities with public setters and all rules in services —
+   rejected because basic invariants are cheapest to enforce where the state
+   lives.
+
+3. **`TenantId` denormalized onto every tenant-owned entity**, including
+   `TaskItem` (a child of `Project`). Lets the global query filter scope each
+   entity directly without a join, and is defense-in-depth for tenant isolation.
+   *Cost:* the persistence layer must keep a task's `TenantId` consistent with
+   its project's — enforced by the SaveChanges interceptor and covered by tests.
+
+4. **`Membership.UserId` is a plain `Guid`, not a navigation** to the ASP.NET
+   Identity user. The Identity user type will live in Infrastructure; keeping
+   only the id in Domain preserves "Domain depends on nothing." The EF mapping
+   wires the relationship.
+
+Tests: 23 unit tests cover the domain guards and state transitions (plain xUnit
+`Assert` — FluentAssertions deferred until approved).
+
+---
+
 ## 2026-12-04 — Solution file format: .slnx
 
 **Decision.** The solution is a `TaskFlow.slnx` (the new XML-based solution format),
