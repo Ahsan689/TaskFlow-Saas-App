@@ -58,8 +58,13 @@ public class AppDbContext : DbContext
         {
             b.Property(m => m.TenantId).IsRequired();
             b.Property(m => m.UserId).IsRequired();
-            // A user has at most one membership per tenant.
-            b.HasIndex(m => new { m.TenantId, m.UserId }).IsUnique();
+
+            // The PK stays unique but non-clustered; the unique
+            // (TenantId, UserId) index doubles as the clustered index, since a
+            // membership is always looked up within a tenant.
+            b.HasKey(m => m.Id).IsClustered(false);
+            b.HasIndex(m => new { m.TenantId, m.UserId }).IsUnique().IsClustered();
+
             b.HasQueryFilter(m => m.TenantId == CurrentTenantId);
         });
 
@@ -69,7 +74,15 @@ public class AppDbContext : DbContext
             b.Property(p => p.TenantId).IsRequired();
             b.Property(p => p.Name).IsRequired().HasMaxLength(200);
             b.Property(p => p.Description).HasMaxLength(2000);
-            b.HasIndex(p => p.TenantId);
+
+            // Cluster physically by tenant: every query filters on TenantId, so
+            // a tenant's rows sit together on disk. The PK is non-clustered.
+            b.HasKey(p => p.Id).IsClustered(false);
+            b.HasIndex(p => new { p.TenantId, p.Id }).IsClustered();
+
+            // Supports "list/filter a tenant's projects by status".
+            b.HasIndex(p => new { p.TenantId, p.Status });
+
             b.HasQueryFilter(p => p.TenantId == CurrentTenantId);
         });
 
@@ -80,12 +93,26 @@ public class AppDbContext : DbContext
             b.Property(t => t.ProjectId).IsRequired();
             b.Property(t => t.Title).IsRequired().HasMaxLength(300);
             b.Property(t => t.Description).HasMaxLength(4000);
-            b.HasIndex(t => new { t.TenantId, t.ProjectId });
-            // FK to Project; deleting a project removes its tasks.
+
+            // Cluster by tenant then project: a project's tasks sit together,
+            // which is the dominant "list tasks in a project" access pattern.
+            b.HasKey(t => t.Id).IsClustered(false);
+            b.HasIndex(t => new { t.TenantId, t.ProjectId, t.Id }).IsClustered();
+
+            // Common per-tenant filters for task lists / boards.
+            b.HasIndex(t => new { t.TenantId, t.Status });
+            b.HasIndex(t => new { t.TenantId, t.AssigneeUserId })
+                .HasFilter("[AssigneeUserId] IS NOT NULL");
+
+            // FK to Project; deleting a project removes its tasks. The index on
+            // ProjectId alone backs the cascade/FK lookup, since the clustered
+            // index leads with TenantId and can't seek ProjectId on its own.
             b.HasOne<Project>()
                 .WithMany()
                 .HasForeignKey(t => t.ProjectId)
                 .OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(t => t.ProjectId);
+
             b.HasQueryFilter(t => t.TenantId == CurrentTenantId);
         });
     }

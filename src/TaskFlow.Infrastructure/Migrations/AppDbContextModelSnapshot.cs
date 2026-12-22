@@ -45,8 +45,12 @@ namespace TaskFlow.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
                     b.HasIndex("TenantId", "UserId")
                         .IsUnique();
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "UserId"));
 
                     b.ToTable("Memberships");
                 });
@@ -80,7 +84,13 @@ namespace TaskFlow.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId");
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("TenantId", "Id");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "Id"));
+
+                    b.HasIndex("TenantId", "Status");
 
                     b.ToTable("Projects");
                 });
@@ -120,9 +130,18 @@ namespace TaskFlow.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
                     b.HasIndex("ProjectId");
 
-                    b.HasIndex("TenantId", "ProjectId");
+                    b.HasIndex("TenantId", "AssigneeUserId")
+                        .HasFilter("[AssigneeUserId] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "Status");
+
+                    b.HasIndex("TenantId", "ProjectId", "Id");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("TenantId", "ProjectId", "Id"));
 
                     b.ToTable("Tasks");
                 });

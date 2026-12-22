@@ -29,7 +29,15 @@ public static class DependencyInjection
 
         services.AddDbContext<AppDbContext>((serviceProvider, options) =>
         {
-            options.UseSqlServer(connectionString);
+            options.UseSqlServer(connectionString, sql =>
+            {
+                // Survive transient cloud-SQL faults (failovers, throttling) by
+                // retrying idempotent failures instead of surfacing them.
+                // NOTE: with a retrying execution strategy, any manual
+                // transaction must be wrapped in strategy.ExecuteAsync(...).
+                sql.EnableRetryOnFailure();
+                sql.CommandTimeout(30);
+            });
             options.AddInterceptors(
                 serviceProvider.GetRequiredService<TenancySaveChangesInterceptor>());
         });

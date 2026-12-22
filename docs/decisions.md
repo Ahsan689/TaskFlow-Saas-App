@@ -5,6 +5,58 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-22 — Scaling the data layer: clustered-by-tenant storage + resiliency
+
+**Decision.** Reshaped the physical storage of every tenant-owned table around the
+dominant access pattern (`WHERE TenantId = ...`), and made the DB connection
+resilient. Done now, while the tables are empty and the change is free.
+
+- **Primary keys made non-clustered; clustered index leads with `TenantId`.**
+  - `Project`: clustered `(TenantId, Id)`
+  - `TaskItem`: clustered `(TenantId, ProjectId, Id)` — a project's tasks sit
+    together (the "list tasks in a project" pattern)
+  - `Membership`: the existing unique `(TenantId, UserId)` index is now the
+    clustered one
+  So each tenant's rows are physically co-located, turning per-tenant reads into
+  tight range scans and avoiding the index fragmentation that random-GUID
+  *clustered* PKs cause on insert.
+
+- **Kept domain-generated random GUIDs as the PK** (did not switch to
+  `NEWSEQUENTIALID` or a sequential/COMB GUID). The domain sets `Id` in the
+  constructor so an entity has a stable identity before it is saved — a deliberate
+  earlier decision — and clustering by `TenantId` (not by `Id`) already removes the
+  global insert hot-spot. *Alternatives considered:* (a) sequential/COMB GUID to
+  also order inserts within a tenant — deferred, extra custom code for a smaller,
+  second-order win; (b) `bigint` identity PK + external GUID alias — rejected as a
+  large refactor of the `Entity` base and every entity, and less teachable.
+
+- **Added targeted filter indexes** for list/board queries: `Projects(TenantId,
+  Status)`, `Tasks(TenantId, Status)`, and a filtered `Tasks(TenantId,
+  AssigneeUserId) WHERE AssigneeUserId IS NOT NULL`. Kept `Tasks(ProjectId)` to
+  back the FK/cascade lookup (the clustered index leads with `TenantId`, so it
+  cannot seek `ProjectId` alone).
+
+- **Connection resiliency** in `AddInfrastructure`: `EnableRetryOnFailure()` +
+  `CommandTimeout(30)` for transient cloud-SQL faults. *Caveat recorded in code:*
+  a retrying execution strategy means any manual transaction must be wrapped in
+  `strategy.ExecuteAsync(...)`.
+
+- **Migration `AddClusteredTenantIndexes`.** EF's generated migration had to be
+  hand-corrected: rebuilding `Projects`' PK requires first dropping the
+  `FK_Tasks_Projects_ProjectId` foreign key (a PK referenced by an FK cannot be
+  dropped) and re-adding it afterwards — in both `Up` and `Down`.
+
+**Not a security boundary.** Clustering is physical layout only; tenant isolation
+still comes entirely from the global query filters (unchanged). The two are not
+conflated.
+
+**Tests.** New `IndexStrategyTests` (6) assert against real SQL Server's
+`sys.indexes` that each tenant-owned table's clustered index leads with `TenantId`
+and its PK is non-clustered. All 12 integration + 31 unit tests pass; build 0
+warnings.
+
+---
+
 ## 2026-12-22 — Tenant isolation proven against real SQL Server (Testcontainers)
 
 **Decision.** Added the first real integration tests: tenant isolation at the
