@@ -5,6 +5,51 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-22 — Tenant isolation proven against real SQL Server (Testcontainers)
+
+**Decision.** Added the first real integration tests: tenant isolation at the
+persistence layer, run against an actual SQL Server in a container.
+
+- **`SqlServerFixture`** (`IAsyncLifetime`, used as an xUnit class fixture) starts
+  SQL Server 2022 via **`Testcontainers.MsSql`**, rewrites the container's
+  connection string to a dedicated `TaskFlow` database, and applies the
+  `InitialCreate` migration with `MigrateAsync` — so the migration is exercised,
+  not just generated. It hands out `AppDbContext` instances wired exactly like
+  production (the `TenancySaveChangesInterceptor` and global query filters), with a
+  test-controlled `TestTenantContext` standing in for `HttpTenantContext`.
+
+- **`TenantIsolationTests`** (6 tests) prove, on the real engine: a tenant sees
+  only its own projects; a project from another tenant is invisible even by exact
+  id (the basis for 404-not-403); cross-tenant `ExecuteUpdate`/`ExecuteDelete`
+  affect **zero** rows and leave the other tenant's data intact; insert forces
+  `TenantId` from the context and ignores a caller-supplied value; and changing
+  `TenantId` on an existing row throws. Each test uses freshly generated tenant ids
+  so the shared database can't let tests interfere.
+
+- Removed the `UnitTest1.cs` placeholder.
+
+**Why.** The unit tests cover the same logic on the in-memory provider, which does
+not emulate SQL Server's query-filter SQL or `ExecuteUpdate`/`ExecuteDelete`
+behavior. This is the app's most important guarantee (CLAUDE.md rule 5), so it is
+worth proving on the actual database.
+
+**Scope / follow-up.** These are **persistence-level** tests. The endpoint-level
+"tenant A gets 404 for tenant B's data" tests (rule 5 in full) come once
+authentication and controllers exist. Tracked, not forgotten.
+
+**Status.** Builds with **0 warnings**; all **6 integration tests pass** against a
+real SQL Server container (run 2026-12-22, Docker Server 29.9.3), alongside the
+31 unit tests — 37 total green. Running these needs a Docker daemon; first run
+pulls the SQL Server image (~1.5 GB) and takes ~30–60s to start the container.
+
+**Dependencies added.** `Testcontainers.MsSql` 3.10.0 and
+`Microsoft.EntityFrameworkCore.SqlServer` 8.0.11 in `Tests.Integration` — both are
+in the documented test stack ("Testcontainers (real SQL Server for integration
+tests)"). No FluentAssertions yet: plain xUnit `Assert`, consistent with the unit
+tests, pending a separate decision on FluentAssertions v8's commercial license.
+
+---
+
 ## 2026-12-04 — Database infrastructure: docker-compose, EF tooling, InitialCreate
 
 **Decision.** Added local database infrastructure and the first migration.
