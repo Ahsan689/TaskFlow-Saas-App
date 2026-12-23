@@ -5,6 +5,36 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-23 — CI pipeline + SDK pinning (global.json)
+
+**Decision.** Added continuous integration and pinned the build SDK.
+
+- **`global.json`** pins the SDK to **10.0.401** with `rollForward: latestFeature`.
+  The `.slnx` solution format needs a .NET 9+ SDK, and .NET 10 is the current LTS
+  and what is already installed locally — so CI and local builds use the same
+  toolchain (no drift). The **target framework stays `net8.0`**; the SDK is only
+  the build tool, not the app's runtime. *Alternatives:* pin .NET 9 — rejected, it
+  is STS and past its support window by now; convert to a classic `.sln` — rejected
+  as a step backwards from the SDK default.
+
+- **`.github/workflows/ci.yml`** runs on pushes to `main`/`feature/**` and PRs to
+  `main`: `actions/setup-dotnet` installs the global.json SDK plus the 8.0.x
+  runtime (so the `net8.0` test assemblies can run), then `restore` → `build -c
+  Release` (warnings fail the build, since `TreatWarningsAsErrors` is on) → `test`.
+  The integration tests run too: GitHub's `ubuntu-latest` runners have Docker, so
+  Testcontainers starts a real SQL Server. Test results are uploaded as a `.trx`
+  artifact.
+
+**Cost noted.** Each run pulls the SQL Server image (~1.5 GB), so the job takes a
+few minutes. If that becomes annoying, split unit and integration tests into
+separate jobs later. Kept as one job for now for simplicity.
+
+**Scope.** `global.json` is directory-scoped to this repo; it does not affect any
+other project on the machine, and local builds already use 10.0.401, so nothing
+changed locally. Verified: `dotnet build -c Release` is 0 warnings with the pin.
+
+---
+
 ## 2026-12-22 — Scaling the data layer: clustered-by-tenant storage + resiliency
 
 **Decision.** Reshaped the physical storage of every tenant-owned table around the
