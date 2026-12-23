@@ -11,7 +11,8 @@ namespace TaskFlow.Tests.Integration.Persistence;
 /// non-clustered. This co-locates each tenant's rows, which is the dominant
 /// access pattern (<c>WHERE TenantId = ...</c>).
 /// </summary>
-public sealed class IndexStrategyTests : IClassFixture<SqlServerFixture>
+[Collection(SqlServerCollection.Name)]
+public sealed class IndexStrategyTests
 {
     private readonly SqlServerFixture _fixture;
 

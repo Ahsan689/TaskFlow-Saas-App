@@ -5,6 +5,60 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-23 — Production-readiness middleware at the API edge
+
+**Decision.** Fleshed out the HTTP pipeline (`Program.cs`) with the cross-cutting
+concerns a public API needs, all using **built-in .NET 8 features — zero new
+dependencies**.
+
+- **Global exception handling → RFC 7807 ProblemDetails.** Two `IExceptionHandler`s
+  (chained): `DomainExceptionHandler` maps a `DomainException` to **400** with the
+  rule message; `GlobalExceptionHandler` catches everything else, logs it, and
+  returns a generic **500** with **no detail** so internals never leak. Wired with
+  `AddProblemDetails()` + `UseExceptionHandler()`. Satisfies the CLAUDE.md rule for
+  one global exception middleware returning ProblemDetails. *Content-type gotcha:*
+  `WriteAsJsonAsync` forces `application/json`, so the handlers pass
+  `contentType: "application/problem+json"` explicitly.
+
+- **Health checks.** `/health/live` (liveness: process up, no dependency checks)
+  and `/health/ready` (readiness: a custom `DatabaseHealthCheck` using
+  `Database.CanConnectAsync()` — no health-check package needed). Both bypass the
+  rate limiter. For AWS target groups / k8s probes.
+
+- **Rate limiting.** Built-in `AddRateLimiter`: a global fixed-window limit (100/min
+  per client IP) and a stricter named `auth` policy (10/min) for the auth/public
+  endpoints to come.
+
+- **CORS.** A named policy whose origins come **only from configuration**
+  (`Cors:AllowedOrigins`); empty allows none. Dev allows `http://localhost:5173`
+  (Vite). Replaces relying on `AllowedHosts: "*"`.
+
+- **Structured logging.** Built-in JSON console logger (`AddJsonConsole`, scopes on)
+  + `UseHttpLogging` restricted to method/path/status/duration — **never headers or
+  body**, so tokens are not logged. *Alternative considered:* Serilog — deferred to
+  avoid a new dependency now; the built-in JSON logs are structured and enough until
+  richer sinks (CloudWatch/Seq) are actually needed.
+
+**Pipeline order (matters):** `UseExceptionHandler → Swagger(dev) → UseHttpLogging
+→ HttpsRedirection → UseCors → UseRateLimiter → UseAuthorization → MapControllers +
+health endpoints`. `UseAuthentication` is intentionally **not** added yet — it would
+throw at startup without the auth services, which arrive in the auth step.
+
+**Policy/tag names** are constants (`ApiPolicies`), not magic strings, per CLAUDE.md.
+
+**Tests.** Driven directly (no server, so **no `WebApplicationFactory`/`Mvc.Testing`
+dependency** yet): `DomainExceptionHandlerTests` (400 ProblemDetails for a domain
+exception; `false` + untouched response for anything else) and `DatabaseHealthCheck`
+→ Healthy against the real SQL Server container. Full endpoint tests
+(`WebApplicationFactory`) come with auth/controllers.
+
+**Test speed.** With three integration classes now sharing `SqlServerFixture`, a
+per-class fixture started three SQL Server containers (~5 min). Switched to an
+xUnit **collection fixture** (`SqlServerCollection`) so the whole run shares one
+container — integration tests dropped to ~45s, which also speeds up CI.
+
+---
+
 ## 2026-12-23 — CI pipeline + SDK pinning (global.json)
 
 **Decision.** Added continuous integration and pinned the build SDK.
