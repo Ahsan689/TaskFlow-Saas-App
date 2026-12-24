@@ -18,6 +18,8 @@
     <PackageReference Include="Testcontainers.MsSql" Version="3.10.0" />
     <!-- Needed to call UseSqlServer / MigrateAsync and to rewrite the connection string. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.11" />
+    <!-- In-memory test host for endpoint tests (WebApplicationFactory). -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.11" />
   </ItemGroup>
 
   <ItemGroup>

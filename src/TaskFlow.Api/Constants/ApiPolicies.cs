@@ -17,4 +17,18 @@ public static class ApiPolicies
 
     /// <summary>Health checks tagged for readiness (dependencies must be up).</summary>
     public const string ReadyTag = "ready";
+
+    // ---- Authorization policies (tenant role tiers; roles are hierarchical) ----
+
+    /// <summary>Authenticated with any tenant role (Viewer or higher).</summary>
+    public const string RequireViewer = "role:viewer";
+
+    /// <summary>Member or higher (can create/edit tenant content).</summary>
+    public const string RequireMember = "role:member";
+
+    /// <summary>Admin or higher.</summary>
+    public const string RequireAdmin = "role:admin";
+
+    /// <summary>Owner only.</summary>
+    public const string RequireOwner = "role:owner";
 }

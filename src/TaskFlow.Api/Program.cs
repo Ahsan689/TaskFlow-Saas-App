@@ -1,7 +1,10 @@
+using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpLogging;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
+using TaskFlow.Api.Authentication;
 using TaskFlow.Api.Constants;
 using TaskFlow.Api.HealthChecks;
 using TaskFlow.Api.Middleware;
@@ -9,6 +12,7 @@ using TaskFlow.Api.Tenancy;
 using TaskFlow.Application;
 using TaskFlow.Application.Common.Interfaces;
 using TaskFlow.Infrastructure;
+using TaskFlow.Infrastructure.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -56,6 +60,10 @@ builder.Services.AddCors(options =>
 });
 
 // ---- Rate limiting ----
+// Limits are configurable so the integration-test host can raise them (one client
+// makes many auth calls); defaults apply everywhere else.
+var globalPermitLimit = builder.Configuration.GetValue<int?>("RateLimiting:GlobalPermitLimit") ?? 100;
+var authPermitLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthPermitLimit") ?? 10;
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -66,14 +74,14 @@ builder.Services.AddRateLimiter(options =>
             partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             factory: _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 100,
+                PermitLimit = globalPermitLimit,
                 Window = TimeSpan.FromMinutes(1),
             }));
 
-    // Stricter named policy for auth/public endpoints, applied once they exist.
+    // Stricter named policy for auth/public endpoints.
     options.AddFixedWindowLimiter(ApiPolicies.AuthRateLimit, limiter =>
     {
-        limiter.PermitLimit = 10;
+        limiter.PermitLimit = authPermitLimit;
         limiter.Window = TimeSpan.FromMinutes(1);
     });
 });
@@ -92,7 +100,21 @@ builder.Services.AddInfrastructure(builder.Configuration);
 // Application: business services (e.g. projects) and boundary validators.
 builder.Services.AddApplication();
 
+// Authentication (JWT bearer) + tenant-role authorization policies.
+builder.Services.AddJwtAuthentication(builder.Configuration);
+builder.Services.AddTenantAuthorization();
+
 var app = builder.Build();
+
+// Fail fast if the JWT signing key is not configured (dev: user-secrets; prod: env).
+var jwtSettings = app.Services.GetRequiredService<IOptions<JwtSettings>>().Value;
+if (string.IsNullOrWhiteSpace(jwtSettings.SigningKey)
+    || Encoding.UTF8.GetByteCount(jwtSettings.SigningKey) < 32)
+{
+    throw new InvalidOperationException(
+        "Jwt:SigningKey is missing or shorter than 32 bytes. Set it via user-secrets in " +
+        "development (dotnet user-secrets set \"Jwt:SigningKey\" \"<key>\") or an environment variable.");
+}
 
 // ---- HTTP pipeline (order matters) ----
 
@@ -111,7 +133,7 @@ app.UseHttpsRedirection();
 app.UseCors(ApiPolicies.Cors);
 app.UseRateLimiter();
 
-// UseAuthentication is added together with the auth services in a later step.
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
@@ -127,3 +149,10 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 }).DisableRateLimiting();
 
 app.Run();
+
+/// <summary>
+/// Exposed so the integration tests can host the app in memory via
+/// <c>WebApplicationFactory&lt;Program&gt;</c>. (A top-level program's Program class is
+/// internal by default.)
+/// </summary>
+public partial class Program;

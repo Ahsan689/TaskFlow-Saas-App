@@ -5,6 +5,49 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-24 — Auth endpoints + JWT pipeline + authorization policies (Step 3 of the auth phase)
+
+**Decision.** Exposed the auth workflow over HTTP and wired JWT bearer
+authentication and tenant-role authorization.
+
+- **`AuthController`** (`/api/auth/register|login|refresh|logout`): thin — validate
+  with FluentValidation, call `IAuthService`, map `AuthOutcome` to a status
+  (401/409/423/400). Anonymous and under the stricter `auth` rate-limit policy.
+
+- **JWT bearer validation** with `MapInboundClaims = false`, so claims stay as
+  issued (`sub`, `tenant_id`, `role`). `NameClaimType = sub`, `RoleClaimType = role`.
+  `HttpTenantContext` now reads the user id from `sub`.
+
+- **Policy-based authorization** (CLAUDE.md): role-tier policies
+  (`RequireViewer/Member/Admin/Owner`) built from the hierarchical `TenantRole`
+  enum — a higher role satisfies a lower requirement. No role-string checks in code.
+
+- **Secrets stay out of the repo.** `appsettings.json` no longer carries empty
+  `ConnectionStrings:Default` / `Jwt:SigningKey` placeholders (they shadowed real
+  values). The signing key comes from **user-secrets** in dev and an env var in
+  prod; the app **fails fast at startup** if it is missing or under 32 bytes.
+
+- **Rate-limit permits are now configurable** (`RateLimiting:GlobalPermitLimit`,
+  `RateLimiting:AuthPermitLimit`) so the test host can raise them.
+
+**Endpoint integration tests (new, against real SQL Server via
+`WebApplicationFactory`).** Register/login/refresh over the full pipeline, incl.
+duplicate-email 409, wrong-password 401, and refresh rotation/reuse 401. This also
+exercises the **sign-up transaction on SQL Server**, closing the Step 2 coverage
+note.
+
+**Test-host configuration gotcha (worth remembering).** Under minimal hosting,
+`Program` reads configuration eagerly during service registration — *before*
+`WebApplicationFactory.ConfigureAppConfiguration` runs — so in-memory test config
+was ignored and the connection string came through empty. Fixed by injecting the
+test config via **environment variables** (which `WebApplication.CreateBuilder`
+reads in time) set before the host builds.
+
+**New dependency (Api):** `Microsoft.AspNetCore.Authentication.JwtBearer` 8.0.11.
+**New dependency (Tests.Integration):** `Microsoft.AspNetCore.Mvc.Testing` 8.0.11.
+
+---
+
 ## 2026-12-24 — Auth services: JWT issuing + register/login/refresh/logout (Step 2 of the auth phase)
 
 **Decision.** Built the token service and the auth workflow (still no endpoints —
