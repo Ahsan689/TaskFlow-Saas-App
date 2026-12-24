@@ -5,6 +5,32 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-24 — Protected Projects endpoints + endpoint-level tenant isolation (Step 4)
+
+**Decision.** Exposed the Projects feature over HTTP behind authorization, and
+proved tenant isolation at the endpoint level (multi-tenancy rule 5).
+
+- **`ProjectsController`** (`/api/projects`): `GET` (list), `GET /{id}`, `POST`.
+  Reading requires **Viewer+**, creating requires **Member+**, via the role-tier
+  policies — a higher role satisfies a lower one. Thin: validate, call
+  `IProjectService`, map the result. No action takes a `TenantId`.
+
+- **404, not 403, for another tenant's project.** `GET /{id}` of an id owned by a
+  different tenant returns **404**: the global query filter hides it, so the id's
+  existence is never revealed. `POST` beyond the Free plan's 3 projects surfaces
+  the service's `DomainException` as a **400** via the global handler.
+
+**Endpoint integration tests (real SQL Server via `WebApplicationFactory`).** Each
+"tenant" is a freshly registered org whose Owner access token is sent as a bearer
+token: create-then-list, **tenant B gets tenant A's project id → 404**, B's list
+excludes A's project, anonymous → 401, and the 4th Free-plan project → 400. This
+is the first end-to-end proof — through auth, the JWT, and the query filter — that
+a tenant cannot reach another tenant's data over the API.
+
+No new dependencies; no migration.
+
+---
+
 ## 2026-12-24 — Auth endpoints + JWT pipeline + authorization policies (Step 3 of the auth phase)
 
 **Decision.** Exposed the auth workflow over HTTP and wired JWT bearer
