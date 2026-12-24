@@ -19,7 +19,8 @@ namespace TaskFlow.Tests.Integration.Persistence;
 /// isolation tests come later, once authentication and controllers exist.
 /// </para>
 /// </summary>
-public sealed class TenantIsolationTests : IClassFixture<SqlServerFixture>
+[Collection(SqlServerCollection.Name)]
+public sealed class TenantIsolationTests
 {
     private readonly SqlServerFixture _fixture;
 

@@ -5,6 +5,342 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-24 — Protected Projects endpoints + endpoint-level tenant isolation (Step 4)
+
+**Decision.** Exposed the Projects feature over HTTP behind authorization, and
+proved tenant isolation at the endpoint level (multi-tenancy rule 5).
+
+- **`ProjectsController`** (`/api/projects`): `GET` (list), `GET /{id}`, `POST`.
+  Reading requires **Viewer+**, creating requires **Member+**, via the role-tier
+  policies — a higher role satisfies a lower one. Thin: validate, call
+  `IProjectService`, map the result. No action takes a `TenantId`.
+
+- **404, not 403, for another tenant's project.** `GET /{id}` of an id owned by a
+  different tenant returns **404**: the global query filter hides it, so the id's
+  existence is never revealed. `POST` beyond the Free plan's 3 projects surfaces
+  the service's `DomainException` as a **400** via the global handler.
+
+**Endpoint integration tests (real SQL Server via `WebApplicationFactory`).** Each
+"tenant" is a freshly registered org whose Owner access token is sent as a bearer
+token: create-then-list, **tenant B gets tenant A's project id → 404**, B's list
+excludes A's project, anonymous → 401, and the 4th Free-plan project → 400. This
+is the first end-to-end proof — through auth, the JWT, and the query filter — that
+a tenant cannot reach another tenant's data over the API.
+
+No new dependencies; no migration.
+
+---
+
+## 2026-12-24 — Auth endpoints + JWT pipeline + authorization policies (Step 3 of the auth phase)
+
+**Decision.** Exposed the auth workflow over HTTP and wired JWT bearer
+authentication and tenant-role authorization.
+
+- **`AuthController`** (`/api/auth/register|login|refresh|logout`): thin — validate
+  with FluentValidation, call `IAuthService`, map `AuthOutcome` to a status
+  (401/409/423/400). Anonymous and under the stricter `auth` rate-limit policy.
+
+- **JWT bearer validation** with `MapInboundClaims = false`, so claims stay as
+  issued (`sub`, `tenant_id`, `role`). `NameClaimType = sub`, `RoleClaimType = role`.
+  `HttpTenantContext` now reads the user id from `sub`.
+
+- **Policy-based authorization** (CLAUDE.md): role-tier policies
+  (`RequireViewer/Member/Admin/Owner`) built from the hierarchical `TenantRole`
+  enum — a higher role satisfies a lower requirement. No role-string checks in code.
+
+- **Secrets stay out of the repo.** `appsettings.json` no longer carries empty
+  `ConnectionStrings:Default` / `Jwt:SigningKey` placeholders (they shadowed real
+  values). The signing key comes from **user-secrets** in dev and an env var in
+  prod; the app **fails fast at startup** if it is missing or under 32 bytes.
+
+- **Rate-limit permits are now configurable** (`RateLimiting:GlobalPermitLimit`,
+  `RateLimiting:AuthPermitLimit`) so the test host can raise them.
+
+**Endpoint integration tests (new, against real SQL Server via
+`WebApplicationFactory`).** Register/login/refresh over the full pipeline, incl.
+duplicate-email 409, wrong-password 401, and refresh rotation/reuse 401. This also
+exercises the **sign-up transaction on SQL Server**, closing the Step 2 coverage
+note.
+
+**Test-host configuration gotcha (worth remembering).** Under minimal hosting,
+`Program` reads configuration eagerly during service registration — *before*
+`WebApplicationFactory.ConfigureAppConfiguration` runs — so in-memory test config
+was ignored and the connection string came through empty. Fixed by injecting the
+test config via **environment variables** (which `WebApplication.CreateBuilder`
+reads in time) set before the host builds.
+
+**New dependency (Api):** `Microsoft.AspNetCore.Authentication.JwtBearer` 8.0.11.
+**New dependency (Tests.Integration):** `Microsoft.AspNetCore.Mvc.Testing` 8.0.11.
+
+---
+
+## 2026-12-24 — Auth services: JWT issuing + register/login/refresh/logout (Step 2 of the auth phase)
+
+**Decision.** Built the token service and the auth workflow (still no endpoints —
+that is Step 3). Interfaces live in Application; the implementations, which need
+Identity and transactions, live in Infrastructure.
+
+- **`TokenService` — symmetric HMAC-SHA256 JWTs (approved).** One shared signing
+  key (≥ 32 bytes) from config/user-secrets; the service throws at construction if
+  the key is missing/short rather than minting weak tokens. Access token carries
+  `sub`, `email`, `tenant_id`, `role`, `jti`; 15-minute lifetime. *Alternative
+  rejected:* asymmetric RS256 — unnecessary for a single API, more key management.
+
+- **Refresh tokens: opaque, hashed, rotating.** 256-bit random value; only its
+  **SHA-256 hash** is stored (the value is high-entropy, so no slow KDF is needed).
+  On refresh the presented token is revoked and a new one issued
+  (`ReplacedByTokenHash` chains them). **Reuse detection:** presenting an already-
+  rotated token revokes all of the user's active tokens (likely theft).
+
+- **`AuthService`.** *Register* creates user + tenant + Owner membership in **one
+  transaction** (via the execution strategy, since retries are on); at sign-up
+  there is no tenant context, so `Membership.TenantId` is set explicitly (the
+  interceptor allows this on insert). *Login* verifies the password, counts
+  failures toward **lockout**, and scopes the token to the user's membership.
+  *Refresh* rotates; *logout* revokes. Expected failures (bad credentials, lockout,
+  taken email) are returned as an `AuthOutcome`/`AuthError` for the controller to
+  map to 401/409/etc. — **not** thrown (a `DomainException` would wrongly become 400).
+
+- **`IgnoreQueryFilters` on memberships at login/refresh.** Before a tenant is
+  chosen there is no tenant context, so the tenant query filter would hide every
+  membership. The lookup is by `UserId` (login) or `UserId + TenantId` (refresh),
+  commented at each call and covered by tests (CLAUDE.md rule 3).
+
+**Tests.** 14 new unit tests. `TokenService` is tested directly (claims, expiry,
+hash determinism, short-key guard). `AuthService` is tested through a **real
+`UserManager`** over the in-memory provider (register/login/refresh/logout,
+duplicate-email, wrong-password, 5-failure lockout, rotation, reuse detection) — no
+SQL Server needed. *Coverage note:* the sign-up transaction is a no-op on the
+in-memory provider; its real atomicity on SQL Server is exercised in Step 4 with
+the endpoint integration tests.
+
+**New dependencies (Infrastructure):** `System.IdentityModel.Tokens.Jwt` (7.1.2,
+aligned with ASP.NET Core 8's IdentityModel line) and
+`Microsoft.Extensions.Options.ConfigurationExtensions` (to bind `JwtSettings`).
+
+---
+
+## 2026-12-24 — Auth foundation: ASP.NET Core Identity + refresh tokens (Step 1 of the auth phase)
+
+**Decision.** Laid the Identity groundwork (no endpoints yet) so the auth service
+and JWT issuing can be built on top in the next steps.
+
+- **Identity hosted in `AppDbContext`.** `AppDbContext` now derives from
+  `IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>`, so Identity's
+  tables live alongside the domain tables in one migration chain and one
+  connection. The tenant query filters and clustered-by-tenant mappings are
+  unchanged. *Alternative rejected:* a separate Identity DbContext — more wiring
+  and a second migration chain for no real benefit here.
+
+- **`ApplicationUser` lives in Infrastructure, keyed by `Guid`.** The Domain stays
+  Identity-free: `Membership.UserId` is a plain `Guid`, and the EF mapping adds the
+  FK (`Membership → AspNetUsers`). A user is **not** tenant-owned — the same person
+  can belong to several tenants via memberships — so users carry no `TenantId` and
+  no query filter.
+
+- **`RefreshToken` entity (Infrastructure, not tenant-owned).** Stores only a
+  **hash** of the token (unique index), with `CreatedAtUtc`/`ExpiresAtUtc`,
+  `RevokedAtUtc`, and `ReplacedByTokenHash` to support **rotating** refresh and
+  reuse detection. It is deliberately not tenant-filtered: the refresh endpoint
+  runs before a tenant context exists and looks up by the secret hash; `TenantId`
+  records which tenant the paired access token was scoped to.
+
+- **Identity options.** Unique email; password min length 8 (digit + upper + lower,
+  symbols optional); **lockout** after 5 failed attempts for 15 minutes (security
+  checklist). Registered with `AddIdentityCore` + EF stores; sign-in and JWT
+  issuing come in the next step.
+
+**Migration** `AddIdentityAndRefreshTokens`: adds the 7 Identity tables + the
+`RefreshTokens` table + the `Membership → AspNetUsers` FK; no changes to existing
+tables. Verified end-to-end — it applies cleanly on real SQL Server (the
+integration fixture runs `MigrateAsync`), 15/15 integration tests green.
+
+**New dependency:** `Microsoft.AspNetCore.Identity.EntityFrameworkCore`
+(Infrastructure) — already named in the project's tech stack.
+
+**Defaults chosen (approved):** access token 15 min, refresh 7 days rotating,
+refresh stored hashed; Identity in `AppDbContext`; JWT signing key from
+config/user-secrets (never in the repo). These take effect in the next steps.
+
+---
+
+## 2026-12-24 — First feature slice: Projects (Application layer) + plan-limit enforcement
+
+**Decision.** Built the first business slice end-to-end at the Application layer
+(no controller/auth yet): DTOs, a FluentValidation validator, and
+`ProjectService` (create/list/get) with the **Free-plan project limit enforced in
+the Application layer**, not the UI.
+
+- **Data access via `IAppDbContext` (chosen over the repository pattern).** The
+  Application layer defines `IAppDbContext` (exposing `DbSet<T>` +
+  `SaveChangesAsync`); the concrete `AppDbContext` implements it, and DI maps the
+  interface to the same scoped instance. Application references the EF Core
+  **abstractions only** — the SQL Server provider stays in Infrastructure.
+  *Why:* less boilerplate than one repository per entity, services read LINQ
+  directly, and the tenant **global query filter still applies to every query**, so
+  isolation is unchanged and visible. *Alternative rejected:* repository interfaces
+  (`IProjectRepository`) — cleaner ports/adapters and fully EF-free, but more
+  ceremony than this learning-focused codebase needs right now.
+
+- **Plan limits are domain knowledge, enforced in the service.** `PlanLimits`
+  (Domain) holds the numbers (Free = 3 projects, 5 users; Pro = unlimited);
+  `ProjectService.CreateAsync` counts the tenant's projects (through the query
+  filter) and throws a `DomainException` when the limit is reached → the global
+  middleware turns it into a 400. *Why split:* the domain owns the rule, the
+  Application layer owns enforcement (needs DB state).
+
+- **Tenant safety.** `CreateProjectRequest` carries no `TenantId`; the entity
+  stamps nothing — the save interceptor sets `TenantId` from the token. `GetAsync`
+  of another tenant's id returns `null` (the query filter hides it), so the API
+  will answer **404, not 403** — no existence leak.
+
+**Tests (unit, in-memory provider with the real filter + interceptor):** plan
+limit blocks the 4th Free project, Pro goes past it, no-tenant fails closed, list
+and get are tenant-scoped, plus validator rules. Endpoint-level tests arrive with
+the controller + auth step.
+
+**New dependencies:** `Microsoft.EntityFrameworkCore` (abstractions) and
+`FluentValidation` added to the Application project — both already named in the
+project's tech stack; the `IAppDbContext` choice was approved before coding.
+
+---
+
+## 2026-12-23 — Production-readiness middleware at the API edge
+
+**Decision.** Fleshed out the HTTP pipeline (`Program.cs`) with the cross-cutting
+concerns a public API needs, all using **built-in .NET 8 features — zero new
+dependencies**.
+
+- **Global exception handling → RFC 7807 ProblemDetails.** Two `IExceptionHandler`s
+  (chained): `DomainExceptionHandler` maps a `DomainException` to **400** with the
+  rule message; `GlobalExceptionHandler` catches everything else, logs it, and
+  returns a generic **500** with **no detail** so internals never leak. Wired with
+  `AddProblemDetails()` + `UseExceptionHandler()`. Satisfies the CLAUDE.md rule for
+  one global exception middleware returning ProblemDetails. *Content-type gotcha:*
+  `WriteAsJsonAsync` forces `application/json`, so the handlers pass
+  `contentType: "application/problem+json"` explicitly.
+
+- **Health checks.** `/health/live` (liveness: process up, no dependency checks)
+  and `/health/ready` (readiness: a custom `DatabaseHealthCheck` using
+  `Database.CanConnectAsync()` — no health-check package needed). Both bypass the
+  rate limiter. For AWS target groups / k8s probes.
+
+- **Rate limiting.** Built-in `AddRateLimiter`: a global fixed-window limit (100/min
+  per client IP) and a stricter named `auth` policy (10/min) for the auth/public
+  endpoints to come.
+
+- **CORS.** A named policy whose origins come **only from configuration**
+  (`Cors:AllowedOrigins`); empty allows none. Dev allows `http://localhost:5173`
+  (Vite). Replaces relying on `AllowedHosts: "*"`.
+
+- **Structured logging.** Built-in JSON console logger (`AddJsonConsole`, scopes on)
+  + `UseHttpLogging` restricted to method/path/status/duration — **never headers or
+  body**, so tokens are not logged. *Alternative considered:* Serilog — deferred to
+  avoid a new dependency now; the built-in JSON logs are structured and enough until
+  richer sinks (CloudWatch/Seq) are actually needed.
+
+**Pipeline order (matters):** `UseExceptionHandler → Swagger(dev) → UseHttpLogging
+→ HttpsRedirection → UseCors → UseRateLimiter → UseAuthorization → MapControllers +
+health endpoints`. `UseAuthentication` is intentionally **not** added yet — it would
+throw at startup without the auth services, which arrive in the auth step.
+
+**Policy/tag names** are constants (`ApiPolicies`), not magic strings, per CLAUDE.md.
+
+**Tests.** Driven directly (no server, so **no `WebApplicationFactory`/`Mvc.Testing`
+dependency** yet): `DomainExceptionHandlerTests` (400 ProblemDetails for a domain
+exception; `false` + untouched response for anything else) and `DatabaseHealthCheck`
+→ Healthy against the real SQL Server container. Full endpoint tests
+(`WebApplicationFactory`) come with auth/controllers.
+
+**Test speed.** With three integration classes now sharing `SqlServerFixture`, a
+per-class fixture started three SQL Server containers (~5 min). Switched to an
+xUnit **collection fixture** (`SqlServerCollection`) so the whole run shares one
+container — integration tests dropped to ~45s, which also speeds up CI.
+
+---
+
+## 2026-12-23 — CI pipeline + SDK pinning (global.json)
+
+**Decision.** Added continuous integration and pinned the build SDK.
+
+- **`global.json`** pins the SDK to **10.0.401** with `rollForward: latestFeature`.
+  The `.slnx` solution format needs a .NET 9+ SDK, and .NET 10 is the current LTS
+  and what is already installed locally — so CI and local builds use the same
+  toolchain (no drift). The **target framework stays `net8.0`**; the SDK is only
+  the build tool, not the app's runtime. *Alternatives:* pin .NET 9 — rejected, it
+  is STS and past its support window by now; convert to a classic `.sln` — rejected
+  as a step backwards from the SDK default.
+
+- **`.github/workflows/ci.yml`** runs on pushes to `main`/`feature/**` and PRs to
+  `main`: `actions/setup-dotnet` installs the global.json SDK plus the 8.0.x
+  runtime (so the `net8.0` test assemblies can run), then `restore` → `build -c
+  Release` (warnings fail the build, since `TreatWarningsAsErrors` is on) → `test`.
+  The integration tests run too: GitHub's `ubuntu-latest` runners have Docker, so
+  Testcontainers starts a real SQL Server. Test results are uploaded as a `.trx`
+  artifact.
+
+**Cost noted.** Each run pulls the SQL Server image (~1.5 GB), so the job takes a
+few minutes. If that becomes annoying, split unit and integration tests into
+separate jobs later. Kept as one job for now for simplicity.
+
+**Scope.** `global.json` is directory-scoped to this repo; it does not affect any
+other project on the machine, and local builds already use 10.0.401, so nothing
+changed locally. Verified: `dotnet build -c Release` is 0 warnings with the pin.
+
+---
+
+## 2026-12-22 — Scaling the data layer: clustered-by-tenant storage + resiliency
+
+**Decision.** Reshaped the physical storage of every tenant-owned table around the
+dominant access pattern (`WHERE TenantId = ...`), and made the DB connection
+resilient. Done now, while the tables are empty and the change is free.
+
+- **Primary keys made non-clustered; clustered index leads with `TenantId`.**
+  - `Project`: clustered `(TenantId, Id)`
+  - `TaskItem`: clustered `(TenantId, ProjectId, Id)` — a project's tasks sit
+    together (the "list tasks in a project" pattern)
+  - `Membership`: the existing unique `(TenantId, UserId)` index is now the
+    clustered one
+  So each tenant's rows are physically co-located, turning per-tenant reads into
+  tight range scans and avoiding the index fragmentation that random-GUID
+  *clustered* PKs cause on insert.
+
+- **Kept domain-generated random GUIDs as the PK** (did not switch to
+  `NEWSEQUENTIALID` or a sequential/COMB GUID). The domain sets `Id` in the
+  constructor so an entity has a stable identity before it is saved — a deliberate
+  earlier decision — and clustering by `TenantId` (not by `Id`) already removes the
+  global insert hot-spot. *Alternatives considered:* (a) sequential/COMB GUID to
+  also order inserts within a tenant — deferred, extra custom code for a smaller,
+  second-order win; (b) `bigint` identity PK + external GUID alias — rejected as a
+  large refactor of the `Entity` base and every entity, and less teachable.
+
+- **Added targeted filter indexes** for list/board queries: `Projects(TenantId,
+  Status)`, `Tasks(TenantId, Status)`, and a filtered `Tasks(TenantId,
+  AssigneeUserId) WHERE AssigneeUserId IS NOT NULL`. Kept `Tasks(ProjectId)` to
+  back the FK/cascade lookup (the clustered index leads with `TenantId`, so it
+  cannot seek `ProjectId` alone).
+
+- **Connection resiliency** in `AddInfrastructure`: `EnableRetryOnFailure()` +
+  `CommandTimeout(30)` for transient cloud-SQL faults. *Caveat recorded in code:*
+  a retrying execution strategy means any manual transaction must be wrapped in
+  `strategy.ExecuteAsync(...)`.
+
+- **Migration `AddClusteredTenantIndexes`.** EF's generated migration had to be
+  hand-corrected: rebuilding `Projects`' PK requires first dropping the
+  `FK_Tasks_Projects_ProjectId` foreign key (a PK referenced by an FK cannot be
+  dropped) and re-adding it afterwards — in both `Up` and `Down`.
+
+**Not a security boundary.** Clustering is physical layout only; tenant isolation
+still comes entirely from the global query filters (unchanged). The two are not
+conflated.
+
+**Tests.** New `IndexStrategyTests` (6) assert against real SQL Server's
+`sys.indexes` that each tenant-owned table's clustered index leads with `TenantId`
+and its PK is non-clustered. All 12 integration + 31 unit tests pass; build 0
+warnings.
+
+---
+
 ## 2026-12-22 — Tenant isolation proven against real SQL Server (Testcontainers)
 
 **Decision.** Added the first real integration tests: tenant isolation at the

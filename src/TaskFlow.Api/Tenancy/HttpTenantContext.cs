@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using TaskFlow.Application.Common;
 using TaskFlow.Application.Common.Interfaces;
 
@@ -10,8 +9,8 @@ namespace TaskFlow.Api.Tenancy;
 /// request bodies, query strings, or routes.
 ///
 /// <para>
-/// Until authentication is wired up, there are no claims, so both properties
-/// return <c>null</c> (an anonymous, non-tenant-scoped request).
+/// On an anonymous request (no bearer token) there are no claims, so both
+/// properties return <c>null</c> — a non-tenant-scoped request.
 /// </para>
 /// </summary>
 public sealed class HttpTenantContext : ITenantContext
@@ -25,7 +24,7 @@ public sealed class HttpTenantContext : ITenantContext
 
     public Guid? TenantId => ReadGuidClaim(TaskFlowClaimTypes.TenantId);
 
-    public Guid? UserId => ReadGuidClaim(ClaimTypes.NameIdentifier);
+    public Guid? UserId => ReadGuidClaim(TaskFlowClaimTypes.Subject);
 
     private Guid? ReadGuidClaim(string claimType)
     {

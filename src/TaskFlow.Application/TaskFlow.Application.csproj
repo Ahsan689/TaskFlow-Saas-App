@@ -4,6 +4,17 @@
     <ProjectReference Include="..\TaskFlow.Domain\TaskFlow.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!--
+      EF Core abstractions only (not the SqlServer provider): the Application
+      layer talks to the database through IAppDbContext, which exposes DbSet<T>
+      and SaveChangesAsync. The concrete provider stays in Infrastructure.
+    -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.11" />
+    <!-- Input validation at the API boundary (listed in the project's tech stack). -->
+    <PackageReference Include="FluentValidation" Version="11.9.2" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

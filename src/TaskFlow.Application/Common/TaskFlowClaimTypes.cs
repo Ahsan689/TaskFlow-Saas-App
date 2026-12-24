@@ -7,6 +7,12 @@ namespace TaskFlow.Application.Common;
 /// </summary>
 public static class TaskFlowClaimTypes
 {
+    /// <summary>The user id — the standard JWT subject ("sub") claim.</summary>
+    public const string Subject = "sub";
+
     /// <summary>The id of the tenant the token is scoped to.</summary>
     public const string TenantId = "tenant_id";
+
+    /// <summary>The user's role within the token's tenant (a <c>TenantRole</c> name).</summary>
+    public const string Role = "role";
 }

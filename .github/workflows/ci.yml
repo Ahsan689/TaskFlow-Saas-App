@@ -1,0 +1,49 @@
+name: CI
+
+# Build and test on every push to main or a feature branch, and on PRs to main.
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build-test:
+    name: Build & test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          # The SDK that builds the solution comes from global.json (pins .NET 10,
+          # which the .slnx solution format requires). The extra 8.0.x install
+          # provides the .NET 8 runtime so the net8.0 test assemblies can run.
+          global-json-file: global.json
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore
+
+      # TreatWarningsAsErrors is on (Directory.Build.props), so any warning fails here.
+      - name: Build
+        run: dotnet build --no-restore -c Release
+
+      # Runs unit tests and the Testcontainers integration tests (ubuntu-latest
+      # runners have Docker, so a real SQL Server container is started).
+      - name: Test
+        run: dotnet test --no-build -c Release --logger "trx;LogFileName=test-results.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: "**/*.trx"
+          if-no-files-found: ignore
