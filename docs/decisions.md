@@ -5,6 +5,52 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-24 — Auth services: JWT issuing + register/login/refresh/logout (Step 2 of the auth phase)
+
+**Decision.** Built the token service and the auth workflow (still no endpoints —
+that is Step 3). Interfaces live in Application; the implementations, which need
+Identity and transactions, live in Infrastructure.
+
+- **`TokenService` — symmetric HMAC-SHA256 JWTs (approved).** One shared signing
+  key (≥ 32 bytes) from config/user-secrets; the service throws at construction if
+  the key is missing/short rather than minting weak tokens. Access token carries
+  `sub`, `email`, `tenant_id`, `role`, `jti`; 15-minute lifetime. *Alternative
+  rejected:* asymmetric RS256 — unnecessary for a single API, more key management.
+
+- **Refresh tokens: opaque, hashed, rotating.** 256-bit random value; only its
+  **SHA-256 hash** is stored (the value is high-entropy, so no slow KDF is needed).
+  On refresh the presented token is revoked and a new one issued
+  (`ReplacedByTokenHash` chains them). **Reuse detection:** presenting an already-
+  rotated token revokes all of the user's active tokens (likely theft).
+
+- **`AuthService`.** *Register* creates user + tenant + Owner membership in **one
+  transaction** (via the execution strategy, since retries are on); at sign-up
+  there is no tenant context, so `Membership.TenantId` is set explicitly (the
+  interceptor allows this on insert). *Login* verifies the password, counts
+  failures toward **lockout**, and scopes the token to the user's membership.
+  *Refresh* rotates; *logout* revokes. Expected failures (bad credentials, lockout,
+  taken email) are returned as an `AuthOutcome`/`AuthError` for the controller to
+  map to 401/409/etc. — **not** thrown (a `DomainException` would wrongly become 400).
+
+- **`IgnoreQueryFilters` on memberships at login/refresh.** Before a tenant is
+  chosen there is no tenant context, so the tenant query filter would hide every
+  membership. The lookup is by `UserId` (login) or `UserId + TenantId` (refresh),
+  commented at each call and covered by tests (CLAUDE.md rule 3).
+
+**Tests.** 14 new unit tests. `TokenService` is tested directly (claims, expiry,
+hash determinism, short-key guard). `AuthService` is tested through a **real
+`UserManager`** over the in-memory provider (register/login/refresh/logout,
+duplicate-email, wrong-password, 5-failure lockout, rotation, reuse detection) — no
+SQL Server needed. *Coverage note:* the sign-up transaction is a no-op on the
+in-memory provider; its real atomicity on SQL Server is exercised in Step 4 with
+the endpoint integration tests.
+
+**New dependencies (Infrastructure):** `System.IdentityModel.Tokens.Jwt` (7.1.2,
+aligned with ASP.NET Core 8's IdentityModel line) and
+`Microsoft.Extensions.Options.ConfigurationExtensions` (to bind `JwtSettings`).
+
+---
+
 ## 2026-12-24 — Auth foundation: ASP.NET Core Identity + refresh tokens (Step 1 of the auth phase)
 
 **Decision.** Laid the Identity groundwork (no endpoints yet) so the auth service

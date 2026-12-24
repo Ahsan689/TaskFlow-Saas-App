@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using TaskFlow.Application.Features.Auth;
 using TaskFlow.Application.Features.Projects;
 
 namespace TaskFlow.Application;
@@ -16,6 +17,8 @@ public static class DependencyInjection
 
         // Boundary validators, resolved by the API's validation step.
         services.AddScoped<IValidator<CreateProjectRequest>, CreateProjectValidator>();
+        services.AddScoped<IValidator<RegisterRequest>, RegisterValidator>();
+        services.AddScoped<IValidator<LoginRequest>, LoginValidator>();
 
         return services;
     }
