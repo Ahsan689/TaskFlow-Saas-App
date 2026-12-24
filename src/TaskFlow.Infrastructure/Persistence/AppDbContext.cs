@@ -1,6 +1,9 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow.Application.Common.Interfaces;
 using TaskFlow.Domain.Entities;
+using TaskFlow.Infrastructure.Identity;
 
 namespace TaskFlow.Infrastructure.Persistence;
 
@@ -20,8 +23,15 @@ namespace TaskFlow.Infrastructure.Persistence;
 /// The <see cref="Tenant"/> entity is intentionally <i>not</i> filtered: it is the
 /// tenant, not tenant-owned.
 /// </para>
+///
+/// <para>
+/// It also hosts the ASP.NET Core Identity tables (via <see cref="IdentityDbContext{TUser,TRole,TKey}"/>).
+/// Identity users and refresh tokens are not tenant-owned — a user can belong to
+/// several tenants — so they carry no query filter.
+/// </para>
 /// </summary>
-public class AppDbContext : DbContext, IAppDbContext
+public class AppDbContext
+    : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>, IAppDbContext
 {
     private readonly ITenantContext _tenantContext;
 
@@ -35,6 +45,9 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
+
+    /// <summary>Persisted refresh tokens (hashed) for token rotation. Not tenant-owned.</summary>
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     /// <summary>
     /// The tenant used by the global query filters. <see cref="Guid.Empty"/> when
@@ -64,6 +77,13 @@ public class AppDbContext : DbContext, IAppDbContext
             // membership is always looked up within a tenant.
             b.HasKey(m => m.Id).IsClustered(false);
             b.HasIndex(m => new { m.TenantId, m.UserId }).IsUnique().IsClustered();
+
+            // FK to the Identity user. No navigation on the domain side (the Domain
+            // stays Identity-free); deleting a user removes their memberships.
+            b.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(m => m.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
 
             b.HasQueryFilter(m => m.TenantId == CurrentTenantId);
         });
@@ -114,6 +134,25 @@ public class AppDbContext : DbContext, IAppDbContext
             b.HasIndex(t => t.ProjectId);
 
             b.HasQueryFilter(t => t.TenantId == CurrentTenantId);
+        });
+
+        // ---- RefreshToken (auth; not tenant-owned, so no query filter) ----
+        modelBuilder.Entity<RefreshToken>(b =>
+        {
+            b.HasKey(r => r.Id);
+
+            b.Property(r => r.TokenHash).IsRequired().HasMaxLength(200);
+            b.Property(r => r.ReplacedByTokenHash).HasMaxLength(200);
+
+            // Lookup is by the token hash; it must be unique.
+            b.HasIndex(r => r.TokenHash).IsUnique();
+            // Revoke-all / listing a user's tokens.
+            b.HasIndex(r => r.UserId);
+
+            b.HasOne<ApplicationUser>()
+                .WithMany()
+                .HasForeignKey(r => r.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

@@ -5,6 +5,50 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-24 — Auth foundation: ASP.NET Core Identity + refresh tokens (Step 1 of the auth phase)
+
+**Decision.** Laid the Identity groundwork (no endpoints yet) so the auth service
+and JWT issuing can be built on top in the next steps.
+
+- **Identity hosted in `AppDbContext`.** `AppDbContext` now derives from
+  `IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>`, so Identity's
+  tables live alongside the domain tables in one migration chain and one
+  connection. The tenant query filters and clustered-by-tenant mappings are
+  unchanged. *Alternative rejected:* a separate Identity DbContext — more wiring
+  and a second migration chain for no real benefit here.
+
+- **`ApplicationUser` lives in Infrastructure, keyed by `Guid`.** The Domain stays
+  Identity-free: `Membership.UserId` is a plain `Guid`, and the EF mapping adds the
+  FK (`Membership → AspNetUsers`). A user is **not** tenant-owned — the same person
+  can belong to several tenants via memberships — so users carry no `TenantId` and
+  no query filter.
+
+- **`RefreshToken` entity (Infrastructure, not tenant-owned).** Stores only a
+  **hash** of the token (unique index), with `CreatedAtUtc`/`ExpiresAtUtc`,
+  `RevokedAtUtc`, and `ReplacedByTokenHash` to support **rotating** refresh and
+  reuse detection. It is deliberately not tenant-filtered: the refresh endpoint
+  runs before a tenant context exists and looks up by the secret hash; `TenantId`
+  records which tenant the paired access token was scoped to.
+
+- **Identity options.** Unique email; password min length 8 (digit + upper + lower,
+  symbols optional); **lockout** after 5 failed attempts for 15 minutes (security
+  checklist). Registered with `AddIdentityCore` + EF stores; sign-in and JWT
+  issuing come in the next step.
+
+**Migration** `AddIdentityAndRefreshTokens`: adds the 7 Identity tables + the
+`RefreshTokens` table + the `Membership → AspNetUsers` FK; no changes to existing
+tables. Verified end-to-end — it applies cleanly on real SQL Server (the
+integration fixture runs `MigrateAsync`), 15/15 integration tests green.
+
+**New dependency:** `Microsoft.AspNetCore.Identity.EntityFrameworkCore`
+(Infrastructure) — already named in the project's tech stack.
+
+**Defaults chosen (approved):** access token 15 min, refresh 7 days rotating,
+refresh stored hashed; Identity in `AppDbContext`; JWT signing key from
+config/user-secrets (never in the repo). These take effect in the next steps.
+
+---
+
 ## 2026-12-24 — First feature slice: Projects (Application layer) + plan-limit enforcement
 
 **Decision.** Built the first business slice end-to-end at the Application layer
