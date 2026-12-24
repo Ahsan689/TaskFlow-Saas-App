@@ -5,6 +5,31 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-24 — Tasks feature: Application layer (Step T1)
+
+**Decision.** A Tasks slice in the Application layer mirroring Projects:
+`TaskDto`, `CreateTaskRequest`, `UpdateTaskStatusRequest`, FluentValidation
+validators, and `ITaskService`/`TaskService` with `ListAsync`, `CreateAsync`,
+`UpdateStatusAsync`. All operations are scoped to a project *and* the current
+tenant. When the project or task is not visible to the current tenant, the
+service returns `null` (not an exception). Tasks carry **no plan limit**. No new
+migration or dependency — the `TaskItems` table and its tenant query filter
+already exist.
+
+**Why.** Returning `null` for a cross-tenant project/task lets the API answer
+**404, not 403**, so it never leaks whether an id exists (multi-tenancy rule 5),
+and matches the existing `ProjectService.GetAsync` shape. Keeping `ProjectId` in
+the route (not the request body) keeps tenant-owned identifiers off the request
+body, like every other endpoint. Plan limits apply to projects and users only,
+per `CLAUDE.md`, so tasks stay unlimited.
+
+**Alternative considered.** A flat `/api/tasks` with `projectId` in the body, and
+throwing a not-found exception for cross-tenant access. Rejected: a body-supplied
+`projectId` reads against the multi-tenancy rules, and a thrown exception is a
+heavier contract than the `null`-to-404 pattern already used for projects.
+
+---
+
 ## 2026-12-24 — Protected Projects endpoints + endpoint-level tenant isolation (Step 4)
 
 **Decision.** Exposed the Projects feature over HTTP behind authorization, and
