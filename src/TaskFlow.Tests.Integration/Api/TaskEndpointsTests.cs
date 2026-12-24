@@ -1,0 +1,179 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using TaskFlow.Application.Features.Auth;
+using TaskFlow.Application.Features.Projects;
+using TaskFlow.Application.Features.Tasks;
+using TaskFlow.Domain.Enums;
+using TaskFlow.Tests.Integration.Fixtures;
+using Xunit;
+
+namespace TaskFlow.Tests.Integration.Api;
+
+/// <summary>
+/// Tasks endpoints over the real HTTP pipeline and SQL Server, including the
+/// multi-tenancy proof: one tenant cannot read, create, or update tasks under
+/// another tenant's project (404, not 403). Each "tenant" is a freshly registered
+/// org whose access token is attached as a bearer token.
+/// </summary>
+[Collection(SqlServerCollection.Name)]
+public sealed class TaskEndpointsTests : IAsyncLifetime
+{
+    private readonly TaskFlowApiFactory _factory;
+
+    public TaskEndpointsTests(SqlServerFixture fixture) => _factory = new TaskFlowApiFactory(fixture.ConnectionString);
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync()
+    {
+        _factory.Dispose();
+        return Task.CompletedTask;
+    }
+
+    private static string UniqueEmail() => $"task-{Guid.NewGuid():N}@test.local";
+
+    /// <summary>Registers a new org (and thus a new tenant) and returns a client authenticated as its Owner.</summary>
+    private async Task<HttpClient> NewTenantClientAsync()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest(UniqueEmail(), "Str0ngPass1", "Acme Inc", null));
+        response.EnsureSuccessStatusCode();
+
+        var tokens = await response.Content.ReadFromJsonAsync<AuthResult>();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", tokens!.AccessToken);
+        return client;
+    }
+
+    private static async Task<ProjectDto> CreateProjectAsync(HttpClient client, string name)
+    {
+        var response = await client.PostAsJsonAsync("/api/projects", new CreateProjectRequest(name, null));
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<ProjectDto>())!;
+    }
+
+    private static Task<HttpResponseMessage> CreateTaskAsync(HttpClient client, Guid projectId, string title) =>
+        client.PostAsJsonAsync($"/api/projects/{projectId}/tasks", new CreateTaskRequest(title, null));
+
+    [Fact]
+    public async Task Tasks_WithoutToken_Returns401()
+    {
+        var anonymous = _factory.CreateClient();
+
+        var response = await anonymous.GetAsync($"/api/projects/{Guid.NewGuid()}/tasks");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Create_ThenList_ReturnsTheTaskForItsProject()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+
+        var created = await CreateTaskAsync(client, project.Id, "Write copy");
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var task = await created.Content.ReadFromJsonAsync<TaskDto>();
+        Assert.Equal("Write copy", task!.Title);
+        Assert.Equal(project.Id, task.ProjectId);
+        Assert.Equal(nameof(TaskItemStatus.Todo), task.Status);
+
+        var list = await client.GetFromJsonAsync<List<TaskDto>>($"/api/projects/{project.Id}/tasks");
+        Assert.Contains(list!, t => t.Id == task.Id && t.Title == "Write copy");
+    }
+
+    [Fact]
+    public async Task Create_ForAnotherTenantsProject_Returns404_AndCreatesNothing()
+    {
+        // Tenant A owns a project.
+        var tenantA = await NewTenantClientAsync();
+        var aProject = await CreateProjectAsync(tenantA, "A-only");
+
+        // Tenant B tries to add a task under A's project by its real id.
+        var tenantB = await NewTenantClientAsync();
+        var response = await CreateTaskAsync(tenantB, aProject.Id, "Sneaky");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+        // A's project still has no tasks.
+        var aList = await tenantA.GetFromJsonAsync<List<TaskDto>>($"/api/projects/{aProject.Id}/tasks");
+        Assert.Empty(aList!);
+    }
+
+    [Fact]
+    public async Task List_ForAnotherTenantsProject_Returns404_NotLeakingExistence()
+    {
+        var tenantA = await NewTenantClientAsync();
+        var aProject = await CreateProjectAsync(tenantA, "A-only");
+        await CreateTaskAsync(tenantA, aProject.Id, "A-secret");
+
+        var tenantB = await NewTenantClientAsync();
+        var response = await tenantB.GetAsync($"/api/projects/{aProject.Id}/tasks");
+
+        // 404 (not 403): the project exists, but B must not be able to tell.
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateStatus_ForOwnTask_MovesItToDone()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+        var created = await CreateTaskAsync(client, project.Id, "Ship it");
+        var task = await created.Content.ReadFromJsonAsync<TaskDto>();
+
+        var response = await client.PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task!.Id}/status",
+            new UpdateTaskStatusRequest(TaskItemStatus.Done));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<TaskDto>();
+        Assert.Equal(nameof(TaskItemStatus.Done), updated!.Status);
+    }
+
+    [Fact]
+    public async Task UpdateStatus_ForAnotherTenantsTask_Returns404()
+    {
+        // Tenant A owns a project and a task.
+        var tenantA = await NewTenantClientAsync();
+        var aProject = await CreateProjectAsync(tenantA, "A-only");
+        var created = await CreateTaskAsync(tenantA, aProject.Id, "A-task");
+        var aTask = await created.Content.ReadFromJsonAsync<TaskDto>();
+
+        // Tenant B tries to move A's task by its real ids.
+        var tenantB = await NewTenantClientAsync();
+        var response = await tenantB.PatchAsJsonAsync(
+            $"/api/projects/{aProject.Id}/tasks/{aTask!.Id}/status",
+            new UpdateTaskStatusRequest(TaskItemStatus.Done));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Create_WithBlankTitle_Returns400()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+
+        var response = await CreateTaskAsync(client, project.Id, "   ");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateStatus_WithUnknownStatus_Returns400()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+        var created = await CreateTaskAsync(client, project.Id, "A-task");
+        var task = await created.Content.ReadFromJsonAsync<TaskDto>();
+
+        var response = await client.PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task!.Id}/status",
+            new UpdateTaskStatusRequest((TaskItemStatus)99));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+}

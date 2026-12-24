@@ -5,6 +5,28 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-24 — Tasks endpoints: project-nested routes + isolation tests (Step T2)
+
+**Decision.** `TasksController` at `api/projects/{projectId:guid}/tasks`:
+`GET` list (Viewer+), `POST` create (Member+), and `PATCH {taskId}/status`
+(Member+). The project id is a route segment, never a body field. A project or
+task not visible to the current tenant yields **404, not 403**. Eight endpoint
+integration tests over real SQL Server cover the happy paths, both validation
+400s, and the three cross-tenant 404s (list, create, update-status).
+
+**Why.** Nesting tasks under their project reads naturally and keeps the
+tenant-owned `projectId` out of the request body, consistent with the other
+endpoints. `PATCH .../status` models a single state transition rather than a full
+replace. Per multi-tenancy rule 5, every new tenant-owned endpoint ships with an
+A-cannot-touch-B test, and 404 (not 403) avoids leaking existence.
+
+**Alternative considered.** A top-level `PUT /api/tasks/{id}` that replaces the
+whole task and carries `projectId` in the body. Rejected: it puts a tenant-owned
+id in the body and conflates "move status" with "edit fields", which we don't yet
+support.
+
+---
+
 ## 2026-12-24 — Tasks feature: Application layer (Step T1)
 
 **Decision.** A Tasks slice in the Application layer mirroring Projects:
