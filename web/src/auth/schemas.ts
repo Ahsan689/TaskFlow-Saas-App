@@ -9,10 +9,20 @@ export const loginSchema = z.object({
 });
 export type LoginForm = z.infer<typeof loginSchema>;
 
+// Mirrors the server's ASP.NET Identity password policy so the user gets
+// instant feedback instead of a round-trip rejection.
+const passwordSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters')
+  .regex(/[A-Z]/, 'Add at least one uppercase letter')
+  .regex(/[a-z]/, 'Add at least one lowercase letter')
+  .regex(/[0-9]/, 'Add at least one digit')
+  .regex(/[^A-Za-z0-9]/, 'Add at least one special character');
+
 export const registerSchema = z.object({
   organizationName: z.string().min(1, 'Organization name is required').max(200),
   email: z.string().min(1, 'Email is required').email('Enter a valid email'),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
+  password: passwordSchema,
   displayName: z.string().max(200).optional(),
 });
 export type RegisterForm = z.infer<typeof registerSchema>;

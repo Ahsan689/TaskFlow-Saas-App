@@ -45,8 +45,11 @@ export function RegisterPage() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         setFormError('An account with that email already exists.');
-      } else if (err instanceof ApiError && err.firstFieldError) {
-        setFormError(err.firstFieldError);
+      } else if (err instanceof ApiError) {
+        // Surface the server's own message (e.g. password policy) when present.
+        setFormError(
+          err.firstFieldError ?? err.problem?.detail ?? 'Something went wrong. Please try again.',
+        );
       } else {
         setFormError('Something went wrong. Please try again.');
       }
@@ -90,7 +93,7 @@ export function RegisterPage() {
           {fieldErrors.email && <span className="field-error">{fieldErrors.email}</span>}
         </label>
         <label>
-          Password <span className="optional">(min 8 characters)</span>
+          Password <span className="optional">(8+ chars, upper, lower, digit, symbol)</span>
           <input
             type="password"
             value={password}

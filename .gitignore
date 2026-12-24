@@ -50,3 +50,6 @@ Desktop.ini
 *.tfstate.*
 .terraform/
 .terraform.lock.hcl
+
+# Local dev run logs
+.run-*.log

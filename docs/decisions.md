@@ -5,6 +5,53 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-24 — Tasks endpoints: project-nested routes + isolation tests (Step T2)
+
+**Decision.** `TasksController` at `api/projects/{projectId:guid}/tasks`:
+`GET` list (Viewer+), `POST` create (Member+), and `PATCH {taskId}/status`
+(Member+). The project id is a route segment, never a body field. A project or
+task not visible to the current tenant yields **404, not 403**. Eight endpoint
+integration tests over real SQL Server cover the happy paths, both validation
+400s, and the three cross-tenant 404s (list, create, update-status).
+
+**Why.** Nesting tasks under their project reads naturally and keeps the
+tenant-owned `projectId` out of the request body, consistent with the other
+endpoints. `PATCH .../status` models a single state transition rather than a full
+replace. Per multi-tenancy rule 5, every new tenant-owned endpoint ships with an
+A-cannot-touch-B test, and 404 (not 403) avoids leaking existence.
+
+**Alternative considered.** A top-level `PUT /api/tasks/{id}` that replaces the
+whole task and carries `projectId` in the body. Rejected: it puts a tenant-owned
+id in the body and conflates "move status" with "edit fields", which we don't yet
+support.
+
+---
+
+## 2026-12-24 — Tasks feature: Application layer (Step T1)
+
+**Decision.** A Tasks slice in the Application layer mirroring Projects:
+`TaskDto`, `CreateTaskRequest`, `UpdateTaskStatusRequest`, FluentValidation
+validators, and `ITaskService`/`TaskService` with `ListAsync`, `CreateAsync`,
+`UpdateStatusAsync`. All operations are scoped to a project *and* the current
+tenant. When the project or task is not visible to the current tenant, the
+service returns `null` (not an exception). Tasks carry **no plan limit**. No new
+migration or dependency — the `TaskItems` table and its tenant query filter
+already exist.
+
+**Why.** Returning `null` for a cross-tenant project/task lets the API answer
+**404, not 403**, so it never leaks whether an id exists (multi-tenancy rule 5),
+and matches the existing `ProjectService.GetAsync` shape. Keeping `ProjectId` in
+the route (not the request body) keeps tenant-owned identifiers off the request
+body, like every other endpoint. Plan limits apply to projects and users only,
+per `CLAUDE.md`, so tasks stay unlimited.
+
+**Alternative considered.** A flat `/api/tasks` with `projectId` in the body, and
+throwing a not-found exception for cross-tenant access. Rejected: a body-supplied
+`projectId` reads against the multi-tenancy rules, and a thrown exception is a
+heavier contract than the `null`-to-404 pattern already used for projects.
+
+---
+
 ## 2026-12-24 — Protected Projects endpoints + endpoint-level tenant isolation (Step 4)
 
 **Decision.** Exposed the Projects feature over HTTP behind authorization, and
