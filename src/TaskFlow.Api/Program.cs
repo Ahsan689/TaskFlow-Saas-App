@@ -6,6 +6,7 @@ using TaskFlow.Api.Constants;
 using TaskFlow.Api.HealthChecks;
 using TaskFlow.Api.Middleware;
 using TaskFlow.Api.Tenancy;
+using TaskFlow.Application;
 using TaskFlow.Application.Common.Interfaces;
 using TaskFlow.Infrastructure;
 
@@ -87,6 +88,9 @@ builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
 
 // Infrastructure: EF Core DbContext + tenancy/audit interceptor.
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// Application: business services (e.g. projects) and boundary validators.
+builder.Services.AddApplication();
 
 var app = builder.Build();
 

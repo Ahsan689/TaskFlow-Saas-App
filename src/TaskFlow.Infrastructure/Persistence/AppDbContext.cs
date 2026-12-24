@@ -21,7 +21,7 @@ namespace TaskFlow.Infrastructure.Persistence;
 /// tenant, not tenant-owned.
 /// </para>
 /// </summary>
-public class AppDbContext : DbContext
+public class AppDbContext : DbContext, IAppDbContext
 {
     private readonly ITenantContext _tenantContext;
 

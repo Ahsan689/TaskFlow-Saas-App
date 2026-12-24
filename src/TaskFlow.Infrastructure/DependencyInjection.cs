@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using TaskFlow.Application.Common.Interfaces;
 using TaskFlow.Infrastructure.Persistence;
 using TaskFlow.Infrastructure.Persistence.Interceptors;
 
@@ -41,6 +42,10 @@ public static class DependencyInjection
             options.AddInterceptors(
                 serviceProvider.GetRequiredService<TenancySaveChangesInterceptor>());
         });
+
+        // Expose the context to the Application layer through its port. Same
+        // scoped instance as AppDbContext, so there is one unit of work per request.
+        services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
         return services;
     }

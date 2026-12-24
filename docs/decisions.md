@@ -5,6 +5,47 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-24 — First feature slice: Projects (Application layer) + plan-limit enforcement
+
+**Decision.** Built the first business slice end-to-end at the Application layer
+(no controller/auth yet): DTOs, a FluentValidation validator, and
+`ProjectService` (create/list/get) with the **Free-plan project limit enforced in
+the Application layer**, not the UI.
+
+- **Data access via `IAppDbContext` (chosen over the repository pattern).** The
+  Application layer defines `IAppDbContext` (exposing `DbSet<T>` +
+  `SaveChangesAsync`); the concrete `AppDbContext` implements it, and DI maps the
+  interface to the same scoped instance. Application references the EF Core
+  **abstractions only** — the SQL Server provider stays in Infrastructure.
+  *Why:* less boilerplate than one repository per entity, services read LINQ
+  directly, and the tenant **global query filter still applies to every query**, so
+  isolation is unchanged and visible. *Alternative rejected:* repository interfaces
+  (`IProjectRepository`) — cleaner ports/adapters and fully EF-free, but more
+  ceremony than this learning-focused codebase needs right now.
+
+- **Plan limits are domain knowledge, enforced in the service.** `PlanLimits`
+  (Domain) holds the numbers (Free = 3 projects, 5 users; Pro = unlimited);
+  `ProjectService.CreateAsync` counts the tenant's projects (through the query
+  filter) and throws a `DomainException` when the limit is reached → the global
+  middleware turns it into a 400. *Why split:* the domain owns the rule, the
+  Application layer owns enforcement (needs DB state).
+
+- **Tenant safety.** `CreateProjectRequest` carries no `TenantId`; the entity
+  stamps nothing — the save interceptor sets `TenantId` from the token. `GetAsync`
+  of another tenant's id returns `null` (the query filter hides it), so the API
+  will answer **404, not 403** — no existence leak.
+
+**Tests (unit, in-memory provider with the real filter + interceptor):** plan
+limit blocks the 4th Free project, Pro goes past it, no-tenant fails closed, list
+and get are tenant-scoped, plus validator rules. Endpoint-level tests arrive with
+the controller + auth step.
+
+**New dependencies:** `Microsoft.EntityFrameworkCore` (abstractions) and
+`FluentValidation` added to the Application project — both already named in the
+project's tech stack; the `IAppDbContext` choice was approved before coding.
+
+---
+
 ## 2026-12-23 — Production-readiness middleware at the API edge
 
 **Decision.** Fleshed out the HTTP pipeline (`Program.cs`) with the cross-cutting
