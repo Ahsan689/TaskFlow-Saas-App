@@ -5,6 +5,25 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-28 — CI guards the web app (lint + type-check + build)
+
+**Decision.** A second CI job, `web`, runs alongside `build-test`: `npm ci`,
+`npm run lint` (oxlint), then `npm run build` (tsc type-check + Vite build) in
+`/web`, on Node 22 with npm caching. It runs on every push and PR, not only when
+web files change.
+
+**Why.** The React app was previously unguarded — a type error or lint failure
+could merge unnoticed. `npm ci` also fails if `package-lock.json` drifts from
+`package.json`. Running it unconditionally keeps the result a simple pass/fail
+rather than a "skipped" status that a branch-protection rule would have to special
+-case.
+
+**Alternative considered.** A `paths:` filter so the web job runs only on web
+changes. Rejected for now: skipped required checks complicate branch protection,
+and the job is fast; revisit if CI minutes become a concern.
+
+---
+
 ## 2026-12-24 — Tasks endpoints: project-nested routes + isolation tests (Step T2)
 
 **Decision.** `TasksController` at `api/projects/{projectId:guid}/tasks`:
