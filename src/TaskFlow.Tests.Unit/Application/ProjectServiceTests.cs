@@ -171,4 +171,75 @@ public class ProjectServiceTests
         Assert.Equal(created.Id, result!.Id);
         Assert.Equal("Mine", result.Name);
     }
+
+    [Fact]
+    public async Task UpdateAsync_ForOwnProject_ChangesNameAndDescription()
+    {
+        GivenCurrentTenant(PlanType.Free);
+        var sut = CreateSut();
+        var created = await sut.CreateAsync(new CreateProjectRequest("Old", "old desc"));
+
+        var updated = await sut.UpdateAsync(created.Id, new UpdateProjectRequest("New", "new desc"));
+
+        Assert.NotNull(updated);
+        Assert.Equal("New", updated!.Name);
+        Assert.Equal("new desc", updated.Description);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ForProjectOfAnotherTenant_ReturnsNull()
+    {
+        _tenantContext.TenantId = null;
+        var tenantB = new Tenant("Other", PlanType.Free);
+        _db.Tenants.Add(tenantB);
+        _db.SaveChanges();
+        _tenantContext.TenantId = tenantB.Id;
+        var bProject = new Project("B-only");
+        _db.Projects.Add(bProject);
+        _db.SaveChanges();
+
+        GivenCurrentTenant(PlanType.Free);
+        var sut = CreateSut();
+
+        var result = await sut.UpdateAsync(bProject.Id, new UpdateProjectRequest("Hacked", null));
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ForOwnProject_RemovesItAndReturnsTrue()
+    {
+        GivenCurrentTenant(PlanType.Free);
+        var sut = CreateSut();
+        var created = await sut.CreateAsync(new CreateProjectRequest("Delete me", null));
+
+        var deleted = await sut.DeleteAsync(created.Id);
+
+        Assert.True(deleted);
+        Assert.Equal(0, await _db.Projects.CountAsync());
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ForProjectOfAnotherTenant_ReturnsFalse()
+    {
+        _tenantContext.TenantId = null;
+        var tenantB = new Tenant("Other", PlanType.Free);
+        _db.Tenants.Add(tenantB);
+        _db.SaveChanges();
+        _tenantContext.TenantId = tenantB.Id;
+        var bProject = new Project("B-only");
+        _db.Projects.Add(bProject);
+        _db.SaveChanges();
+
+        GivenCurrentTenant(PlanType.Free);
+        var sut = CreateSut();
+
+        var deleted = await sut.DeleteAsync(bProject.Id);
+
+        Assert.False(deleted);
+
+        // Tenant B's project is still there.
+        _tenantContext.TenantId = tenantB.Id;
+        Assert.Equal(1, await _db.Projects.CountAsync());
+    }
 }

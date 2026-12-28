@@ -5,6 +5,27 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-28 — Project edit and delete
+
+**Decision.** `PUT /api/projects/{id}` edits a project's name and description
+(Member+); `DELETE /api/projects/{id}` removes it and, by the database FK cascade,
+its tasks. Delete requires **Admin+** — a higher bar than create/edit — because it
+is destructive and takes the tasks with it. `UpdateAsync`/`DeleteAsync` return
+`null`/`false` for a project not visible to the current tenant, mapped to **404,
+not 403**. Covered by unit tests and endpoint integration tests, including the
+cross-tenant 404s and a delete-with-tasks case that proves the cascade.
+
+**Why.** This brings projects to parity with tasks (full CRUD). The `Project`
+entity already had `Rename`/`UpdateDescription`, so no domain change was needed.
+Gating delete at Admin+ previews the role hierarchy and protects a bulk-destructive
+action; edit stays at Member+ to match create.
+
+**Alternative considered.** Archive instead of hard delete (the entity has
+`Archive`/`Reactivate`). Deferred: a hard delete with cascade is what was asked
+for; archiving can be added later as a softer option.
+
+---
+
 ## 2026-12-28 — Task edit and delete (backend)
 
 **Decision.** `PUT /api/projects/{projectId}/tasks/{taskId}` edits a task's title

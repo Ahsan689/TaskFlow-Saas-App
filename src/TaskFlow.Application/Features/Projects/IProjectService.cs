@@ -26,4 +26,18 @@ public interface IProjectService
     /// leaking whether the id exists.
     /// </summary>
     Task<ProjectDto?> GetAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Updates a project's name and description, or returns <c>null</c> if it does
+    /// not exist for the current tenant. Throws <c>DomainException</c> if the name
+    /// is invalid.
+    /// </summary>
+    Task<ProjectDto?> UpdateAsync(Guid id, UpdateProjectRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes a project (and, by the database cascade, its tasks). Returns
+    /// <c>true</c> if it was deleted, or <c>false</c> if it does not exist for the
+    /// current tenant (the API returns 404, not 403).
+    /// </summary>
+    Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 }

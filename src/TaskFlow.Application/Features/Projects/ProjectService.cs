@@ -64,6 +64,46 @@ public sealed class ProjectService : IProjectService
         return project is null ? null : ProjectDto.FromEntity(project);
     }
 
+    public async Task<ProjectDto?> UpdateAsync(
+        Guid id,
+        UpdateProjectRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        // Query-filtered to the current tenant: a project owned by another tenant
+        // is not found, and the API returns 404.
+        var project = await _db.Projects
+            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+
+        if (project is null)
+        {
+            return null;
+        }
+
+        // The entity validates its own name; a blank name throws DomainException.
+        project.Rename(request.Name);
+        project.UpdateDescription(request.Description);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return ProjectDto.FromEntity(project);
+    }
+
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var project = await _db.Projects
+            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+
+        if (project is null)
+        {
+            return false;
+        }
+
+        // The project's tasks are removed by the database FK cascade (configured in
+        // AppDbContext), so we do not need to load and delete them here.
+        _db.Projects.Remove(project);
+        await _db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     /// <summary>
     /// Loads the current tenant (not query-filtered, since a tenant is not
     /// tenant-owned). Fails closed if there is no authenticated tenant — a

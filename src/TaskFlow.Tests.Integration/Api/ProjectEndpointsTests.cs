@@ -115,4 +115,99 @@ public sealed class ProjectEndpointsTests : IAsyncLifetime
         var overLimit = await CreateProjectAsync(client, "One too many");
         Assert.Equal(HttpStatusCode.BadRequest, overLimit.StatusCode);
     }
+
+    private static async Task<ProjectDto> CreateAndReadAsync(HttpClient client, string name)
+    {
+        var response = await CreateProjectAsync(client, name);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<ProjectDto>())!;
+    }
+
+    [Fact]
+    public async Task Update_ForOwnProject_ChangesNameAndDescription()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateAndReadAsync(client, "Old name");
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/projects/{project.Id}",
+            new UpdateProjectRequest("New name", "New description"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<ProjectDto>();
+        Assert.Equal("New name", updated!.Name);
+        Assert.Equal("New description", updated.Description);
+    }
+
+    [Fact]
+    public async Task Update_WithBlankName_Returns400()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateAndReadAsync(client, "Valid");
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/projects/{project.Id}",
+            new UpdateProjectRequest("   ", null));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_ForAnotherTenantsProject_Returns404()
+    {
+        var tenantA = await NewTenantClientAsync();
+        var aProject = await CreateAndReadAsync(tenantA, "A-only");
+
+        var tenantB = await NewTenantClientAsync();
+        var response = await tenantB.PutAsJsonAsync(
+            $"/api/projects/{aProject.Id}",
+            new UpdateProjectRequest("Hacked", null));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_ForOwnProject_Returns204_ThenGetReturns404()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateAndReadAsync(client, "Delete me");
+
+        var deleted = await client.DeleteAsync($"/api/projects/{project.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        var get = await client.GetAsync($"/api/projects/{project.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, get.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_ProjectWithTasks_Returns204_CascadingTheTasks()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateAndReadAsync(client, "Has tasks");
+
+        // Add a task so the delete must cascade; without the FK cascade this would
+        // fail with a constraint violation.
+        var addTask = await client.PostAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks",
+            new { title = "A task" });
+        addTask.EnsureSuccessStatusCode();
+
+        var deleted = await client.DeleteAsync($"/api/projects/{project.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_ForAnotherTenantsProject_Returns404_AndKeepsIt()
+    {
+        var tenantA = await NewTenantClientAsync();
+        var aProject = await CreateAndReadAsync(tenantA, "A-only");
+
+        var tenantB = await NewTenantClientAsync();
+        var response = await tenantB.DeleteAsync($"/api/projects/{aProject.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+        // Tenant A's project is still there.
+        var get = await tenantA.GetAsync($"/api/projects/{aProject.Id}");
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+    }
 }
