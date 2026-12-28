@@ -3,8 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createTaskSchema } from '../auth/schemas';
 import { api, ApiError } from '../lib/api';
-import { TASK_STATUS_LABEL, TASK_STATUS_ORDER, TASK_STATUS_VALUE } from '../lib/taskStatus';
-import type { ProjectDto, TaskDto, TaskStatusName } from '../types';
+import { TaskRow } from '../components/TaskRow';
+import type { ProjectDto, TaskDto } from '../types';
 
 export function ProjectDetailPage() {
   const { projectId = '' } = useParams();
@@ -44,16 +44,6 @@ export function ProjectDetailPage() {
           ? (err.firstFieldError ?? err.problem?.detail ?? err.message)
           : 'Could not create the task. Please try again.',
       );
-    },
-  });
-
-  const updateStatus = useMutation({
-    mutationFn: ({ taskId, status }: { taskId: string; status: TaskStatusName }) =>
-      api.patch<TaskDto>(`/api/projects/${projectId}/tasks/${taskId}/status`, {
-        status: TASK_STATUS_VALUE[status],
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks', projectId] });
     },
   });
 
@@ -131,28 +121,7 @@ export function ProjectDetailPage() {
         {tasksQuery.data && tasksQuery.data.length > 0 && (
           <ul className="task-list">
             {tasksQuery.data.map((task) => (
-              <li key={task.id} className={task.status === 'Done' ? 'task-done' : undefined}>
-                <div className="task-main">
-                  <span className="task-title">{task.title}</span>
-                  {task.description && <span className="task-desc">{task.description}</span>}
-                </div>
-                <label className="status-select">
-                  <span className="sr-only">Status</span>
-                  <select
-                    value={task.status}
-                    disabled={updateStatus.isPending}
-                    onChange={(e) =>
-                      updateStatus.mutate({ taskId: task.id, status: e.target.value as TaskStatusName })
-                    }
-                  >
-                    {TASK_STATUS_ORDER.map((status) => (
-                      <option key={status} value={status}>
-                        {TASK_STATUS_LABEL[status]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </li>
+              <TaskRow key={task.id} task={task} projectId={projectId} />
             ))}
           </ul>
         )}
