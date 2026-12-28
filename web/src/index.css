@@ -148,6 +148,14 @@ a {
   justify-content: space-between;
 }
 
+/* Centered message pages (404, error fallback). */
+.page.center {
+  align-items: center;
+  text-align: center;
+  margin-top: 12vh;
+  gap: 0.75rem;
+}
+
 .page-header h1 {
   margin: 0;
 }
