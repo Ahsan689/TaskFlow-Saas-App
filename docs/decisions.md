@@ -5,6 +5,28 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-28 — Task edit and delete (backend)
+
+**Decision.** `PUT /api/projects/{projectId}/tasks/{taskId}` edits a task's title
+and description; `DELETE` the same path removes it. Both require Member+.
+`ITaskService.UpdateAsync` returns `null` and `DeleteAsync` returns `false` when
+the task is not visible to the current tenant, which the controller maps to **404,
+not 403**. Delete returns **204 No Content**. Covered by unit tests and endpoint
+integration tests, including cross-tenant 404s for both verbs and a validation 400
+for a blank edited title.
+
+**Why.** `PUT` (full replace of the editable fields) matches how the edit form
+submits, and is distinct from the existing `PATCH .../status` which changes only
+one field. Returning `null`/`false` keeps the same leak-free 404 pattern as the
+rest of the tasks surface. No new migration (the table already exists) and no plan
+limit (tasks are unlimited).
+
+**Alternative considered.** A `PATCH` that merges arbitrary task fields. Rejected:
+a full `PUT` of title+description is simpler to validate and reason about while the
+only other mutable field (status) already has its own endpoint.
+
+---
+
 ## 2026-12-28 — Frontend tests with Vitest + Testing Library
 
 **Decision.** The web app is tested with Vitest (jsdom) and React Testing

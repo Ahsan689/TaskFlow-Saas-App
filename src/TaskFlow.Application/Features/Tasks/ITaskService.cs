@@ -35,4 +35,18 @@ public interface ITaskService
     /// exist for the current tenant under that project.
     /// </summary>
     Task<TaskDto?> UpdateStatusAsync(Guid projectId, Guid taskId, TaskItemStatus status, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Updates a task's title and description, or returns <c>null</c> if the task
+    /// does not exist for the current tenant under that project. Throws
+    /// <c>DomainException</c> if the title is invalid.
+    /// </summary>
+    Task<TaskDto?> UpdateAsync(Guid projectId, Guid taskId, UpdateTaskRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes a task. Returns <c>true</c> if it was deleted, or <c>false</c> if it
+    /// does not exist for the current tenant under that project (the API returns
+    /// 404, not 403).
+    /// </summary>
+    Task<bool> DeleteAsync(Guid projectId, Guid taskId, CancellationToken cancellationToken = default);
 }

@@ -176,4 +176,85 @@ public sealed class TaskEndpointsTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Update_ForOwnTask_ChangesTitleAndDescription()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+        var created = await CreateTaskAsync(client, project.Id, "Old title");
+        var task = await created.Content.ReadFromJsonAsync<TaskDto>();
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task!.Id}",
+            new UpdateTaskRequest("New title", "New description"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<TaskDto>();
+        Assert.Equal("New title", updated!.Title);
+        Assert.Equal("New description", updated.Description);
+    }
+
+    [Fact]
+    public async Task Update_WithBlankTitle_Returns400()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+        var created = await CreateTaskAsync(client, project.Id, "Valid");
+        var task = await created.Content.ReadFromJsonAsync<TaskDto>();
+
+        var response = await client.PutAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task!.Id}",
+            new UpdateTaskRequest("   ", null));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_ForAnotherTenantsTask_Returns404()
+    {
+        var tenantA = await NewTenantClientAsync();
+        var aProject = await CreateProjectAsync(tenantA, "A-only");
+        var created = await CreateTaskAsync(tenantA, aProject.Id, "A-task");
+        var aTask = await created.Content.ReadFromJsonAsync<TaskDto>();
+
+        var tenantB = await NewTenantClientAsync();
+        var response = await tenantB.PutAsJsonAsync(
+            $"/api/projects/{aProject.Id}/tasks/{aTask!.Id}",
+            new UpdateTaskRequest("Hacked", null));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_ForOwnTask_Returns204_AndRemovesItFromTheList()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+        var created = await CreateTaskAsync(client, project.Id, "Delete me");
+        var task = await created.Content.ReadFromJsonAsync<TaskDto>();
+
+        var response = await client.DeleteAsync($"/api/projects/{project.Id}/tasks/{task!.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        var list = await client.GetFromJsonAsync<List<TaskDto>>($"/api/projects/{project.Id}/tasks");
+        Assert.Empty(list!);
+    }
+
+    [Fact]
+    public async Task Delete_ForAnotherTenantsTask_Returns404_AndKeepsIt()
+    {
+        var tenantA = await NewTenantClientAsync();
+        var aProject = await CreateProjectAsync(tenantA, "A-only");
+        var created = await CreateTaskAsync(tenantA, aProject.Id, "A-task");
+        var aTask = await created.Content.ReadFromJsonAsync<TaskDto>();
+
+        var tenantB = await NewTenantClientAsync();
+        var response = await tenantB.DeleteAsync($"/api/projects/{aProject.Id}/tasks/{aTask!.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+        // Tenant A's task is still there.
+        var aList = await tenantA.GetFromJsonAsync<List<TaskDto>>($"/api/projects/{aProject.Id}/tasks");
+        Assert.Contains(aList!, t => t.Id == aTask.Id);
+    }
 }
