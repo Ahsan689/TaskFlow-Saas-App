@@ -32,3 +32,10 @@ export const createProjectSchema = z.object({
   description: z.string().max(2000, 'Description is too long').optional(),
 });
 export type CreateProjectForm = z.infer<typeof createProjectSchema>;
+
+// Lengths match the server validator (CreateTaskValidator).
+export const createTaskSchema = z.object({
+  title: z.string().min(1, 'Title is required').max(300, 'Title is too long'),
+  description: z.string().max(4000, 'Description is too long').optional(),
+});
+export type CreateTaskForm = z.infer<typeof createTaskSchema>;

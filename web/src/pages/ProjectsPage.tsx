@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthContext';
 import { createProjectSchema } from '../auth/schemas';
@@ -100,13 +101,15 @@ export function ProjectsPage() {
           <ul className="project-list">
             {projectsQuery.data.map((project) => (
               <li key={project.id}>
-                <div className="project-main">
-                  <span className="project-name">{project.name}</span>
-                  {project.description && (
-                    <span className="project-desc">{project.description}</span>
-                  )}
-                </div>
-                <span className="badge">{project.status}</span>
+                <Link to={`/projects/${project.id}`} className="project-link">
+                  <div className="project-main">
+                    <span className="project-name">{project.name}</span>
+                    {project.description && (
+                      <span className="project-desc">{project.description}</span>
+                    )}
+                  </div>
+                  <span className="badge">{project.status}</span>
+                </Link>
               </li>
             ))}
           </ul>
