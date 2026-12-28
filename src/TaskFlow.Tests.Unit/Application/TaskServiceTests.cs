@@ -191,4 +191,70 @@ public class TaskServiceTests
 
         Assert.Null(result);
     }
+
+    [Fact]
+    public async Task UpdateAsync_ForOwnTask_ChangesTitleAndDescription()
+    {
+        GivenCurrentTenant();
+        var projectId = SeedProject();
+        var sut = CreateSut();
+        var created = await sut.CreateAsync(projectId, new CreateTaskRequest("Old", "old desc"));
+
+        var updated = await sut.UpdateAsync(projectId, created!.Id, new UpdateTaskRequest("New", "new desc"));
+
+        Assert.NotNull(updated);
+        Assert.Equal("New", updated!.Title);
+        Assert.Equal("new desc", updated.Description);
+
+        var saved = await _db.Tasks.SingleAsync();
+        Assert.Equal("New", saved.Title);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ForTaskOfAnotherTenant_ReturnsNull()
+    {
+        GivenCurrentTenant("Tenant B");
+        var bProjectId = SeedProject("B-only");
+        var bTask = await CreateSut().CreateAsync(bProjectId, new CreateTaskRequest("B-task", null));
+
+        GivenCurrentTenant("Tenant A");
+        var sut = CreateSut();
+
+        var result = await sut.UpdateAsync(bProjectId, bTask!.Id, new UpdateTaskRequest("Hacked", null));
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ForOwnTask_RemovesItAndReturnsTrue()
+    {
+        GivenCurrentTenant();
+        var projectId = SeedProject();
+        var sut = CreateSut();
+        var created = await sut.CreateAsync(projectId, new CreateTaskRequest("Delete me", null));
+
+        var deleted = await sut.DeleteAsync(projectId, created!.Id);
+
+        Assert.True(deleted);
+        Assert.Equal(0, await _db.Tasks.CountAsync());
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ForTaskOfAnotherTenant_ReturnsFalseAndKeepsIt()
+    {
+        var tenantB = GivenCurrentTenant("Tenant B");
+        var bProjectId = SeedProject("B-only");
+        var bTask = await CreateSut().CreateAsync(bProjectId, new CreateTaskRequest("B-task", null));
+
+        GivenCurrentTenant("Tenant A");
+        var sut = CreateSut();
+
+        var deleted = await sut.DeleteAsync(bProjectId, bTask!.Id);
+
+        Assert.False(deleted);
+
+        // Switch back to tenant B: its task is still there.
+        _tenantContext.TenantId = tenantB;
+        Assert.Equal(1, await _db.Tasks.CountAsync());
+    }
 }

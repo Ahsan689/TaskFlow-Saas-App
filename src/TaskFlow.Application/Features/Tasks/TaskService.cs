@@ -80,6 +80,46 @@ public sealed class TaskService : ITaskService
         return TaskDto.FromEntity(task);
     }
 
+    public async Task<TaskDto?> UpdateAsync(
+        Guid projectId,
+        Guid taskId,
+        UpdateTaskRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var task = await _db.Tasks
+            .FirstOrDefaultAsync(t => t.Id == taskId && t.ProjectId == projectId, cancellationToken);
+
+        if (task is null)
+        {
+            return null;
+        }
+
+        // The entity validates its own title; a blank title throws DomainException.
+        task.Rename(request.Title);
+        task.UpdateDescription(request.Description);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return TaskDto.FromEntity(task);
+    }
+
+    public async Task<bool> DeleteAsync(
+        Guid projectId,
+        Guid taskId,
+        CancellationToken cancellationToken = default)
+    {
+        var task = await _db.Tasks
+            .FirstOrDefaultAsync(t => t.Id == taskId && t.ProjectId == projectId, cancellationToken);
+
+        if (task is null)
+        {
+            return false;
+        }
+
+        _db.Tasks.Remove(task);
+        await _db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     private Task<bool> ProjectExistsAsync(Guid projectId, CancellationToken cancellationToken)
         => _db.Projects.AnyAsync(p => p.Id == projectId, cancellationToken);
 }

@@ -26,15 +26,18 @@ public sealed class TasksController : ControllerBase
 {
     private readonly ITaskService _tasks;
     private readonly IValidator<CreateTaskRequest> _createValidator;
+    private readonly IValidator<UpdateTaskRequest> _updateValidator;
     private readonly IValidator<UpdateTaskStatusRequest> _statusValidator;
 
     public TasksController(
         ITaskService tasks,
         IValidator<CreateTaskRequest> createValidator,
+        IValidator<UpdateTaskRequest> updateValidator,
         IValidator<UpdateTaskStatusRequest> statusValidator)
     {
         _tasks = tasks;
         _createValidator = createValidator;
+        _updateValidator = updateValidator;
         _statusValidator = statusValidator;
     }
 
@@ -100,5 +103,41 @@ public sealed class TasksController : ControllerBase
 
         var updated = await _tasks.UpdateStatusAsync(projectId, taskId, request.Status, cancellationToken);
         return updated is null ? NotFound() : Ok(updated);
+    }
+
+    [HttpPut("{taskId:guid}")]
+    [Authorize(Policy = ApiPolicies.RequireMember)]
+    [ProducesResponseType(typeof(TaskDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Update(
+        Guid projectId,
+        Guid taskId,
+        UpdateTaskRequest request,
+        CancellationToken cancellationToken)
+    {
+        var validation = await _updateValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            foreach (var error in validation.Errors)
+            {
+                ModelState.AddModelError(error.PropertyName, error.ErrorMessage);
+            }
+
+            return ValidationProblem(ModelState);
+        }
+
+        var updated = await _tasks.UpdateAsync(projectId, taskId, request, cancellationToken);
+        return updated is null ? NotFound() : Ok(updated);
+    }
+
+    [HttpDelete("{taskId:guid}")]
+    [Authorize(Policy = ApiPolicies.RequireMember)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Delete(Guid projectId, Guid taskId, CancellationToken cancellationToken)
+    {
+        var deleted = await _tasks.DeleteAsync(projectId, taskId, cancellationToken);
+        return deleted ? NoContent() : NotFound();
     }
 }

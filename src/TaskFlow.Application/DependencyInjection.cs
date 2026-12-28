@@ -20,6 +20,7 @@ public static class DependencyInjection
         // Boundary validators, resolved by the API's validation step.
         services.AddScoped<IValidator<CreateProjectRequest>, CreateProjectValidator>();
         services.AddScoped<IValidator<CreateTaskRequest>, CreateTaskValidator>();
+        services.AddScoped<IValidator<UpdateTaskRequest>, UpdateTaskValidator>();
         services.AddScoped<IValidator<UpdateTaskStatusRequest>, UpdateTaskStatusValidator>();
         services.AddScoped<IValidator<RegisterRequest>, RegisterValidator>();
         services.AddScoped<IValidator<LoginRequest>, LoginValidator>();
