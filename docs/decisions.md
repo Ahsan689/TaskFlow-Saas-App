@@ -5,6 +5,43 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-28 — Members management (backend)
+
+**Decision.** A tenant's members are managed under `api/members`: `GET` lists them
+(Viewer+); `POST` adds one, `PUT /{userId}/role` changes a role, and
+`DELETE /{userId}` removes one (all Admin+). Because there is no email-invite
+infrastructure yet, an admin **creates the user directly** (initial email, password,
+role) and shares the credentials out of band. The Free plan's 5-user limit is
+enforced in the service (`PlanLimits.MaxUsers`), not only the UI. `MemberService`
+lives in Infrastructure alongside `AuthService`, as it orchestrates Identity
+(`UserManager`) and a transaction to create the user and membership atomically.
+
+Three hard rules protect the tenant: **Owner is immutable through member
+management** — Owner cannot be granted, changed, or removed, so a tenant always
+keeps exactly one Owner and no admin can mint a second; a caller **cannot change or
+remove their own** membership (no self-lockout); and **remove deletes the membership
+only**, leaving the Identity user row intact (a user may belong to other tenants).
+Cross-tenant access returns **404, not 403** (a member of another tenant is simply
+not found via the query filter), a duplicate email returns **409**, and
+Owner/self/limit violations return **400**. Covered by unit tests (`MemberService`)
+and endpoint integration tests, including the plan limit, RBAC (a Viewer gets 403),
+the Owner/self guards, and the cross-tenant 404s.
+
+**Why.** Direct-create is the only option that works without email sending; it is a
+clean v1 that a proper invite flow can layer on later. Making Owner immutable here
+is the simplest guarantee against an empty-Owner (locked-out) tenant and avoids
+needing the caller's exact role in the service beyond the Admin+ policy. Removing the
+membership rather than the user respects the multi-tenant user model already in the
+schema (`Membership.UserId` is a plain id, a user can have several memberships).
+
+**Alternative considered.** An email-invite flow (admin invites → user accepts and
+sets their own password). Rejected for now: it needs SMTP/provider infrastructure,
+invite tokens, and an accept endpoint that do not exist yet. Also considered letting
+admins manage the Owner and promote others to Owner; rejected to keep the
+one-Owner-always invariant simple and lockout-proof.
+
+---
+
 ## 2026-12-28 — Project edit and delete
 
 **Decision.** `PUT /api/projects/{id}` edits a project's name and description
