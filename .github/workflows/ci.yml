@@ -75,6 +75,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Test
+        run: npm test
+
       # Runs tsc (type-check, no `any`) then the production Vite build.
       - name: Type-check and build
         run: npm run build

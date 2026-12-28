@@ -5,6 +5,30 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-28 — Frontend tests with Vitest + Testing Library
+
+**Decision.** The web app is tested with Vitest (jsdom) and React Testing
+Library: pure-logic tests for the task-status mapping and the zod schemas, and a
+component test for the login form's validation wiring. `npm test` runs them, and
+the CI `web` job runs it too. Vitest uses its built-in globals (`globals: true`),
+not named imports from `vitest`; jest-dom is not used (plain assertions instead);
+and `web/.npmrc` pins `legacy-peer-deps=true`. Tests need Node ≥ 22.12 (Vitest's
+engine requirement), which is what CI uses.
+
+**Why.** These were forced by the toolchain: the installed Vitest's named
+`describe`/`expect` exports did not wire up the worker runtime, so the globals are
+the working path; jest-dom's matchers do not attach to this Vitest's `expect`, so
+plain assertions are used; and the test libraries only install cleanly with
+`legacy-peer-deps`, so pinning it in `.npmrc` keeps local installs and CI (`npm
+ci`) identical. Logic and a representative component are covered without chasing
+full coverage.
+
+**Alternative considered.** Named Vitest imports + jest-dom matchers (the common
+setup). Rejected because they do not work against the installed toolchain here;
+revisit if the versions change.
+
+---
+
 ## 2026-12-28 — CI guards the web app (lint + type-check + build)
 
 **Decision.** A second CI job, `web`, runs alongside `build-test`: `npm ci`,
