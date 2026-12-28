@@ -15,6 +15,20 @@ export interface ProjectDto {
   updatedAtUtc: string;
 }
 
+export interface TaskDto {
+  id: string;
+  projectId: string;
+  title: string;
+  description: string | null;
+  status: TaskStatusName;
+  assigneeUserId: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+/** Task workflow states, as the API returns them (TaskItemStatus enum names). */
+export type TaskStatusName = 'Todo' | 'InProgress' | 'Done';
+
 /** RFC 7807 error body the API returns for failures. */
 export interface ProblemDetails {
   title?: string;
