@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createTaskSchema } from '../auth/schemas';
 import { api, ApiError } from '../lib/api';
 import { TaskRow } from '../components/TaskRow';
+import { ProjectHeader } from '../components/ProjectHeader';
 import type { ProjectDto, TaskDto } from '../types';
 
 export function ProjectDetailPage() {
@@ -80,14 +81,18 @@ export function ProjectDetailPage() {
 
   return (
     <div className="page">
-      <header className="page-header">
-        <div>
-          <Link to="/projects" className="back-link">
-            ← Projects
-          </Link>
-          <h1>{projectQuery.data?.name ?? 'Project'}</h1>
-        </div>
-      </header>
+      {projectQuery.data ? (
+        <ProjectHeader project={projectQuery.data} />
+      ) : (
+        <header className="page-header">
+          <div>
+            <Link to="/projects" className="back-link">
+              ← Projects
+            </Link>
+            <h1>Project</h1>
+          </div>
+        </header>
+      )}
 
       <section className="card">
         <h2>New task</h2>

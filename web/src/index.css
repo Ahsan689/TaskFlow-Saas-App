@@ -295,6 +295,11 @@ a {
   gap: 0.6rem;
 }
 
+.project-edit-form {
+  width: 100%;
+  gap: 0.6rem;
+}
+
 .status-select select {
   padding: 0.4rem 0.6rem;
   background: var(--surface);
