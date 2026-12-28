@@ -26,13 +26,16 @@ public sealed class ProjectsController : ControllerBase
 {
     private readonly IProjectService _projects;
     private readonly IValidator<CreateProjectRequest> _createValidator;
+    private readonly IValidator<UpdateProjectRequest> _updateValidator;
 
     public ProjectsController(
         IProjectService projects,
-        IValidator<CreateProjectRequest> createValidator)
+        IValidator<CreateProjectRequest> createValidator,
+        IValidator<UpdateProjectRequest> updateValidator)
     {
         _projects = projects;
         _createValidator = createValidator;
+        _updateValidator = updateValidator;
     }
 
     [HttpGet]
@@ -70,5 +73,42 @@ public sealed class ProjectsController : ControllerBase
         // DomainException that the global handler turns into a 400.
         var created = await _projects.CreateAsync(request, cancellationToken);
         return CreatedAtAction(nameof(Get), new { id = created.Id }, created);
+    }
+
+    [HttpPut("{id:guid}")]
+    [Authorize(Policy = ApiPolicies.RequireMember)]
+    [ProducesResponseType(typeof(ProjectDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Update(
+        Guid id,
+        UpdateProjectRequest request,
+        CancellationToken cancellationToken)
+    {
+        var validation = await _updateValidator.ValidateAsync(request, cancellationToken);
+        if (!validation.IsValid)
+        {
+            foreach (var error in validation.Errors)
+            {
+                ModelState.AddModelError(error.PropertyName, error.ErrorMessage);
+            }
+
+            return ValidationProblem(ModelState);
+        }
+
+        var updated = await _projects.UpdateAsync(id, request, cancellationToken);
+        return updated is null ? NotFound() : Ok(updated);
+    }
+
+    // Deleting a project also deletes its tasks (database cascade), so it requires a
+    // higher role than creating or editing.
+    [HttpDelete("{id:guid}")]
+    [Authorize(Policy = ApiPolicies.RequireAdmin)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        var deleted = await _projects.DeleteAsync(id, cancellationToken);
+        return deleted ? NoContent() : NotFound();
     }
 }
