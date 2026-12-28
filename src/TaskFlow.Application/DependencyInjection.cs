@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using TaskFlow.Application.Features.Auth;
+using TaskFlow.Application.Features.Members;
 using TaskFlow.Application.Features.Projects;
 using TaskFlow.Application.Features.Tasks;
 
@@ -25,6 +26,8 @@ public static class DependencyInjection
         services.AddScoped<IValidator<UpdateTaskStatusRequest>, UpdateTaskStatusValidator>();
         services.AddScoped<IValidator<RegisterRequest>, RegisterValidator>();
         services.AddScoped<IValidator<LoginRequest>, LoginValidator>();
+        services.AddScoped<IValidator<AddMemberRequest>, AddMemberValidator>();
+        services.AddScoped<IValidator<UpdateMemberRoleRequest>, UpdateMemberRoleValidator>();
 
         return services;
     }
