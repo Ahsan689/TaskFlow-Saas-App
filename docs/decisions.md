@@ -5,6 +5,28 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Task due dates (frontend)
+
+**Decision.** The project detail page exposes the due date: an optional date field on
+the new-task form, and an inline `<input type="date">` on each task row that sets or
+clears it (empty = clear) via the `PATCH .../due-date` endpoint. A task whose due date
+is **before today and not Done** is flagged overdue — an "Overdue" badge by the title and
+a red-bordered date input. The overdue rule is a pure helper, `isOverdue(task, today)` in
+`lib/dueDate.ts`, comparing ISO date strings (which order correctly with `<`, so no Date
+parsing), with `today` injectable for tests.
+
+**Why.** Reusing the existing per-row control pattern (like status/assignee) keeps a due
+change a one-field call. Comparing calendar-day strings — rather than constructing Date
+objects — avoids any time-of-day or time-zone edge cases and matches the `DateOnly`
+backend. Extracting `isOverdue` as a pure function keeps the badge logic testable without
+rendering.
+
+**Alternative considered.** Parsing due dates into `Date` and comparing timestamps.
+Rejected: it reintroduces the time-zone ambiguity the `DateOnly` backend was chosen to
+avoid, for no gain over a string compare of calendar days.
+
+---
+
 ## 2026-12-29 — Task due dates (backend)
 
 **Decision.** Tasks gain an optional **due date**, modelled as a `DateOnly?` (SQL

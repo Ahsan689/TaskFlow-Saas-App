@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TaskRow } from './TaskRow';
@@ -24,6 +24,7 @@ const task: TaskDto = {
   description: null,
   status: 'Todo',
   assigneeUserId: null,
+  dueDate: null,
   createdAtUtc: '',
   updatedAtUtc: '',
 };
@@ -100,6 +101,30 @@ describe('TaskRow', () => {
         assigneeUserId: null,
       }),
     );
+  });
+
+  it('sets a due date via PATCH', async () => {
+    renderRow();
+
+    fireEvent.change(screen.getByLabelText('Due date'), { target: { value: '2027-03-15' } });
+
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith('/api/projects/p1/tasks/t1/due-date', {
+        dueDate: '2027-03-15',
+      }),
+    );
+  });
+
+  it('shows an overdue badge for a past due date on an unfinished task', () => {
+    renderRow({ ...task, dueDate: '2020-01-01', status: 'Todo' });
+
+    expect(screen.getByText('Overdue')).toBeTruthy();
+  });
+
+  it('does not show an overdue badge for a done task', () => {
+    renderRow({ ...task, dueDate: '2020-01-01', status: 'Done' });
+
+    expect(screen.queryByText('Overdue')).toBeNull();
   });
 
   it('saves an edit via PUT', async () => {
