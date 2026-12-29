@@ -10,9 +10,10 @@ import {
   filterTasksByAssignee,
   filterTasksByDue,
   filterTasksByStatus,
+  sortTasksByDue,
 } from '../lib/taskFilter';
 import { TASK_STATUS_LABEL, TASK_STATUS_ORDER } from '../lib/taskStatus';
-import type { DueFilter, StatusFilter } from '../lib/taskFilter';
+import type { DueFilter, StatusFilter, TaskSort } from '../lib/taskFilter';
 import { TaskRow } from '../components/TaskRow';
 import { ProjectHeader } from '../components/ProjectHeader';
 import type { MemberDto, ProjectDto, TaskDto } from '../types';
@@ -48,6 +49,7 @@ export function ProjectDetailPage() {
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
   const [dueFilter, setDueFilter] = useState<DueFilter>('');
+  const [sort, setSort] = useState<TaskSort>('');
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -174,6 +176,14 @@ export function ProjectDetailPage() {
                 </select>
               </label>
               <label className="status-select">
+                <span className="sr-only">Sort tasks</span>
+                <select value={sort} onChange={(e) => setSort(e.target.value as TaskSort)}>
+                  <option value="">Newest first</option>
+                  <option value="dueAsc">Due soonest</option>
+                  <option value="dueDesc">Due latest</option>
+                </select>
+              </label>
+              <label className="status-select">
                 <span className="sr-only">Filter by assignee</span>
                 <select
                   value={assigneeFilter}
@@ -201,12 +211,15 @@ export function ProjectDetailPage() {
           <p className="muted">No tasks yet. Add your first one above.</p>
         )}
         {tasksQuery.data && tasksQuery.data.length > 0 && (() => {
-          const visibleTasks = filterTasksByDue(
-            filterTasksByStatus(
-              filterTasksByAssignee(tasksQuery.data, assigneeFilter),
-              statusFilter,
+          const visibleTasks = sortTasksByDue(
+            filterTasksByDue(
+              filterTasksByStatus(
+                filterTasksByAssignee(tasksQuery.data, assigneeFilter),
+                statusFilter,
+              ),
+              dueFilter,
             ),
-            dueFilter,
+            sort,
           );
           if (visibleTasks.length === 0) {
             return <p className="muted">No tasks match this filter.</p>;

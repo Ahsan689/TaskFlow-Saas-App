@@ -56,3 +56,24 @@ export function filterTasksByDue(
   const horizon = addDaysIso(today, DUE_SOON_DAYS);
   return tasks.filter((t) => t.dueDate !== null && t.dueDate >= today && t.dueDate <= horizon);
 }
+
+/** Sort value: '' (the server's order), or by due date ascending / descending. */
+export type TaskSort = '' | 'dueAsc' | 'dueDesc';
+
+/**
+ * Sorts tasks by due date without mutating the input. '' keeps the given order (the
+ * API returns newest-created first). Tasks with no due date always sort last, in
+ * either direction, so the dated tasks are the ones being ordered. ISO date strings
+ * compare correctly, so no Date parsing is needed; the sort is stable.
+ */
+export function sortTasksByDue(tasks: TaskDto[], sort: TaskSort): TaskDto[] {
+  if (sort === '') return tasks;
+  const dir = sort === 'dueAsc' ? 1 : -1;
+  return [...tasks].sort((a, b) => {
+    if (a.dueDate === null && b.dueDate === null) return 0;
+    if (a.dueDate === null) return 1; // undated last
+    if (b.dueDate === null) return -1;
+    if (a.dueDate === b.dueDate) return 0;
+    return a.dueDate < b.dueDate ? -dir : dir;
+  });
+}

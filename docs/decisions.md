@@ -5,6 +5,27 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Task due-date sort (frontend)
+
+**Decision.** The task list gains a sort control next to the filters: "Newest first"
+(the API's created order, default), "Due soonest" (due date ascending) and "Due latest"
+(descending). It is a pure helper `sortTasksByDue(tasks, sort)` in `lib/taskFilter.ts`
+that returns a new array (no mutation) and always places **undated tasks last**, in both
+directions, so the dated tasks are the ones being ordered. Sorting is applied after the
+status/assignee/due filters, over the already-fetched list.
+
+**Why.** Consistent with the client-side filters and the same reasoning: the list is
+already loaded, so sorting in the browser is instant and needs no new endpoint. Keeping
+undated tasks last matches what a user wants from a due-date sort — the question is "what
+is due when", and tasks with no date have no place on that axis. ISO date strings sort
+correctly, so no Date parsing; a copy is sorted so React sees stable input.
+
+**Alternative considered.** A server-side `?sort=` param, or interleaving undated tasks
+by created date. Rejected the server param for the same scale reasons as the filters, and
+interleaving as less predictable than a clear "undated last" rule.
+
+---
+
 ## 2026-12-29 — Consistent error feedback + ProjectDetailPage tests (frontend)
 
 **Decision.** Settle one error-feedback convention across the app: **client-side field
