@@ -4,9 +4,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthContext';
 import { createTaskSchema } from '../auth/schemas';
 import { api, ApiError } from '../lib/api';
-import { UNASSIGNED, filterTasksByAssignee, filterTasksByStatus } from '../lib/taskFilter';
+import {
+  UNASSIGNED,
+  filterTasksByAssignee,
+  filterTasksByDue,
+  filterTasksByStatus,
+} from '../lib/taskFilter';
 import { TASK_STATUS_LABEL, TASK_STATUS_ORDER } from '../lib/taskStatus';
-import type { StatusFilter } from '../lib/taskFilter';
+import type { DueFilter, StatusFilter } from '../lib/taskFilter';
 import { TaskRow } from '../components/TaskRow';
 import { ProjectHeader } from '../components/ProjectHeader';
 import type { MemberDto, ProjectDto, TaskDto } from '../types';
@@ -40,6 +45,7 @@ export function ProjectDetailPage() {
 
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
+  const [dueFilter, setDueFilter] = useState<DueFilter>('');
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -161,6 +167,15 @@ export function ProjectDetailPage() {
                 </select>
               </label>
               <label className="status-select">
+                <span className="sr-only">Filter by due date</span>
+                <select value={dueFilter} onChange={(e) => setDueFilter(e.target.value as DueFilter)}>
+                  <option value="">Any due date</option>
+                  <option value="overdue">Overdue</option>
+                  <option value="week">Due this week</option>
+                  <option value="none">No due date</option>
+                </select>
+              </label>
+              <label className="status-select">
                 <span className="sr-only">Filter by assignee</span>
                 <select
                   value={assigneeFilter}
@@ -188,9 +203,12 @@ export function ProjectDetailPage() {
           <p className="muted">No tasks yet. Add your first one above.</p>
         )}
         {tasksQuery.data && tasksQuery.data.length > 0 && (() => {
-          const visibleTasks = filterTasksByStatus(
-            filterTasksByAssignee(tasksQuery.data, assigneeFilter),
-            statusFilter,
+          const visibleTasks = filterTasksByDue(
+            filterTasksByStatus(
+              filterTasksByAssignee(tasksQuery.data, assigneeFilter),
+              statusFilter,
+            ),
+            dueFilter,
           );
           if (visibleTasks.length === 0) {
             return <p className="muted">No tasks match this filter.</p>;
