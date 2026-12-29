@@ -52,7 +52,7 @@ public sealed class TaskService : ITaskService
 
         // The entity validates its own title; TenantId is stamped by the save
         // interceptor from the token, so we never set it here.
-        var task = new TaskItem(projectId, request.Title, request.Description);
+        var task = new TaskItem(projectId, request.Title, request.Description, request.DueDate);
         _db.Tasks.Add(task);
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -139,6 +139,27 @@ public sealed class TaskService : ITaskService
             task.AssignTo(assigneeUserId.Value);
         }
 
+        await _db.SaveChangesAsync(cancellationToken);
+        return TaskDto.FromEntity(task);
+    }
+
+    public async Task<TaskDto?> UpdateDueDateAsync(
+        Guid projectId,
+        Guid taskId,
+        DateOnly? dueDate,
+        CancellationToken cancellationToken = default)
+    {
+        // Query-filtered to the current tenant: a task owned by another tenant (or
+        // under a different project) is not found, and the API returns 404.
+        var task = await _db.Tasks
+            .FirstOrDefaultAsync(t => t.Id == taskId && t.ProjectId == projectId, cancellationToken);
+
+        if (task is null)
+        {
+            return null;
+        }
+
+        task.SetDueDate(dueDate);
         await _db.SaveChangesAsync(cancellationToken);
         return TaskDto.FromEntity(task);
     }

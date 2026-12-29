@@ -53,6 +53,13 @@ public interface ITaskService
     Task<TaskDto?> UpdateAssigneeAsync(Guid projectId, Guid taskId, Guid? assigneeUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Sets or clears (with a <c>null</c> <paramref name="dueDate"/>) a task's due
+    /// date, or returns <c>null</c> if the task does not exist for the current tenant
+    /// under that project.
+    /// </summary>
+    Task<TaskDto?> UpdateDueDateAsync(Guid projectId, Guid taskId, DateOnly? dueDate, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Deletes a task. Returns <c>true</c> if it was deleted, or <c>false</c> if it
     /// does not exist for the current tenant under that project (the API returns
     /// 404, not 403).

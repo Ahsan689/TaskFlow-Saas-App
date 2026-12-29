@@ -318,6 +318,56 @@ public class TaskServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_WithDueDate_StoresTheDueDate()
+    {
+        GivenCurrentTenant();
+        var projectId = SeedProject();
+        var sut = CreateSut();
+        var due = new DateOnly(2027, 3, 1);
+
+        var dto = await sut.CreateAsync(projectId, new CreateTaskRequest("Ship it", null, due));
+
+        Assert.NotNull(dto);
+        Assert.Equal(due, dto!.DueDate);
+
+        var saved = await _db.Tasks.SingleAsync();
+        Assert.Equal(due, saved.DueDate);
+    }
+
+    [Fact]
+    public async Task UpdateDueDateAsync_ForOwnTask_SetsAndClearsTheDueDate()
+    {
+        GivenCurrentTenant();
+        var projectId = SeedProject();
+        var sut = CreateSut();
+        var created = await sut.CreateAsync(projectId, new CreateTaskRequest("Do it", null));
+        var due = new DateOnly(2027, 5, 20);
+
+        var set = await sut.UpdateDueDateAsync(projectId, created!.Id, due);
+        Assert.NotNull(set);
+        Assert.Equal(due, set!.DueDate);
+
+        var cleared = await sut.UpdateDueDateAsync(projectId, created.Id, null);
+        Assert.NotNull(cleared);
+        Assert.Null(cleared!.DueDate);
+    }
+
+    [Fact]
+    public async Task UpdateDueDateAsync_ForTaskOfAnotherTenant_ReturnsNull()
+    {
+        GivenCurrentTenant("Tenant B");
+        var bProjectId = SeedProject("B-only");
+        var bTask = await CreateSut().CreateAsync(bProjectId, new CreateTaskRequest("B-task", null));
+
+        GivenCurrentTenant("Tenant A");
+        var sut = CreateSut();
+
+        var result = await sut.UpdateDueDateAsync(bProjectId, bTask!.Id, new DateOnly(2027, 1, 1));
+
+        Assert.Null(result);
+    }
+
+    [Fact]
     public async Task DeleteAsync_ForOwnTask_RemovesItAndReturnsTrue()
     {
         GivenCurrentTenant();

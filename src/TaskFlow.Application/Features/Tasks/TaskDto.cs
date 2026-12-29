@@ -14,6 +14,7 @@ public sealed record TaskDto(
     string? Description,
     string Status,
     Guid? AssigneeUserId,
+    DateOnly? DueDate,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc)
 {
@@ -24,6 +25,7 @@ public sealed record TaskDto(
         task.Description,
         task.Status.ToString(),
         task.AssigneeUserId,
+        task.DueDate,
         task.CreatedAtUtc,
         task.UpdatedAtUtc);
 }

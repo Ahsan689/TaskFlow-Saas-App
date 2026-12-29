@@ -244,6 +244,9 @@ namespace TaskFlow.Infrastructure.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
 
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date");
+
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("uniqueidentifier");
 
@@ -269,6 +272,9 @@ namespace TaskFlow.Infrastructure.Migrations
 
                     b.HasIndex("TenantId", "AssigneeUserId")
                         .HasFilter("[AssigneeUserId] IS NOT NULL");
+
+                    b.HasIndex("TenantId", "DueDate")
+                        .HasFilter("[DueDate] IS NOT NULL");
 
                     b.HasIndex("TenantId", "Status");
 

@@ -119,10 +119,16 @@ public class AppDbContext
             b.HasKey(t => t.Id).IsClustered(false);
             b.HasIndex(t => new { t.TenantId, t.ProjectId, t.Id }).IsClustered();
 
+            // A due date is a calendar day: map DateOnly to SQL `date` (no time zone).
+            b.Property(t => t.DueDate).HasColumnType("date");
+
             // Common per-tenant filters for task lists / boards.
             b.HasIndex(t => new { t.TenantId, t.Status });
             b.HasIndex(t => new { t.TenantId, t.AssigneeUserId })
                 .HasFilter("[AssigneeUserId] IS NOT NULL");
+            // Backs upcoming / overdue queries; only dated tasks need indexing.
+            b.HasIndex(t => new { t.TenantId, t.DueDate })
+                .HasFilter("[DueDate] IS NOT NULL");
 
             // FK to Project; deleting a project removes its tasks. The index on
             // ProjectId alone backs the cascade/FK lookup, since the clustered
