@@ -8,6 +8,7 @@ import type { TaskDto } from '../types';
 // Mock the API client so no real requests are made; the mutations call these.
 vi.mock('../lib/api', () => ({
   api: {
+    get: vi.fn().mockResolvedValue([]),
     patch: vi.fn().mockResolvedValue({}),
     put: vi.fn().mockResolvedValue({}),
     del: vi.fn().mockResolvedValue(undefined),
@@ -26,16 +27,23 @@ const task: TaskDto = {
   updatedAtUtc: '',
 };
 
-function renderRow() {
-  const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+function renderRow(taskOverride: TaskDto = task) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   return render(
     <QueryClientProvider client={client}>
       <ul>
-        <TaskRow task={task} projectId="p1" />
+        <TaskRow task={taskOverride} projectId="p1" />
       </ul>
     </QueryClientProvider>,
   );
 }
+
+const members = [
+  { userId: 'u1', email: 'aisha@x.test', displayName: 'Aisha', role: 'Member' },
+  { userId: 'u2', email: 'bilal@x.test', displayName: 'Bilal', role: 'Viewer' },
+];
 
 afterEach(() => vi.clearAllMocks());
 
@@ -58,6 +66,37 @@ describe('TaskRow', () => {
     await user.click(screen.getByRole('button', { name: /delete/i }));
 
     expect(api.del).not.toHaveBeenCalled();
+  });
+
+  it('assigns the task to a member via PATCH', async () => {
+    vi.mocked(api.get).mockResolvedValue(members);
+    const user = userEvent.setup();
+    renderRow();
+
+    // Wait for the members query to populate the dropdown.
+    await screen.findByRole('option', { name: 'Aisha' });
+    await user.selectOptions(screen.getByLabelText('Assignee'), 'u1');
+
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith('/api/projects/p1/tasks/t1/assignee', {
+        assigneeUserId: 'u1',
+      }),
+    );
+  });
+
+  it('unassigns the task (null) via PATCH', async () => {
+    vi.mocked(api.get).mockResolvedValue(members);
+    const user = userEvent.setup();
+    renderRow({ ...task, assigneeUserId: 'u1' });
+
+    await screen.findByRole('option', { name: 'Aisha' });
+    await user.selectOptions(screen.getByLabelText('Assignee'), 'Unassigned');
+
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith('/api/projects/p1/tasks/t1/assignee', {
+        assigneeUserId: null,
+      }),
+    );
   });
 
   it('saves an edit via PUT', async () => {

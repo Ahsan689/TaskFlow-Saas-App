@@ -5,6 +5,29 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Task assignee (frontend)
+
+**Decision.** Each task row gets an **Assignee** dropdown (next to the status
+dropdown) listing the tenant's members plus "Unassigned". Changing it calls
+`PATCH .../assignee` with the member's id (or `null`). `TaskRow` loads the members
+with `useQuery(['members'])` — the same key the Members page uses, so React Query
+dedupes it to one fetch shared across all rows and the page. A member removed after
+assignment is kept selectable as "Former member" so the dropdown still shows the
+current value. Like the other task controls, the dropdown is not role-gated in the
+UI; the server enforces Member+ (a Viewer gets a 403). Covered by `TaskRow` tests
+(assign and unassign call PATCH with the right body).
+
+**Why.** Reusing the `['members']` query key means no extra request and instant
+consistency with the Members page. Mirroring the status dropdown's shape keeps the
+row's interaction model uniform. "Former member" avoids a confusing blank selection
+for a task still assigned to someone who has since been removed.
+
+**Alternative considered.** Fetching members once in `ProjectDetailPage` and passing
+them to each row as a prop. Rejected: the shared query key already gives one fetch
+without threading props through, and keeps `TaskRow` self-contained.
+
+---
+
 ## 2026-12-29 — Task assignee (backend)
 
 **Decision.** `PATCH /api/projects/{projectId}/tasks/{taskId}/assignee` assigns a task
