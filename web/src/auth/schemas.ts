@@ -33,6 +33,17 @@ export const createProjectSchema = z.object({
 });
 export type CreateProjectForm = z.infer<typeof createProjectSchema>;
 
+// Mirrors the server's AddMemberValidator. Role is restricted to the assignable
+// roles (Owner cannot be granted through member management); password reuses the
+// Identity policy so the user gets instant feedback.
+export const addMemberSchema = z.object({
+  email: z.string().min(1, 'Email is required').email('Enter a valid email'),
+  password: passwordSchema,
+  displayName: z.string().max(200).optional(),
+  role: z.enum(['Viewer', 'Member', 'Admin']),
+});
+export type AddMemberForm = z.infer<typeof addMemberSchema>;
+
 // Lengths match the server validator (CreateTaskValidator).
 export const createTaskSchema = z.object({
   title: z.string().min(1, 'Title is required').max(300, 'Title is too long'),
