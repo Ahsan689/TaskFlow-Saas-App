@@ -11,6 +11,12 @@ export interface ProjectDto {
   name: string;
   description: string | null;
   status: string;
+  /** Total tasks in the project (current tenant). */
+  taskCount: number;
+  /** Tasks with status Done. */
+  doneCount: number;
+  /** Tasks past due and not Done. */
+  overdueCount: number;
   createdAtUtc: string;
   updatedAtUtc: string;
 }

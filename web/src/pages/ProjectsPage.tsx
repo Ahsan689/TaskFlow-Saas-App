@@ -103,19 +103,47 @@ export function ProjectsPage() {
         )}
         {projectsQuery.data && projectsQuery.data.length > 0 && (
           <ul className="project-list">
-            {projectsQuery.data.map((project) => (
-              <li key={project.id}>
-                <Link to={`/projects/${project.id}`} className="project-link">
-                  <div className="project-main">
-                    <span className="project-name">{project.name}</span>
-                    {project.description && (
-                      <span className="project-desc">{project.description}</span>
-                    )}
-                  </div>
-                  <span className="badge">{project.status}</span>
-                </Link>
-              </li>
-            ))}
+            {projectsQuery.data.map((project) => {
+              const percent =
+                project.taskCount === 0
+                  ? 0
+                  : Math.round((project.doneCount / project.taskCount) * 100);
+              return (
+                <li key={project.id}>
+                  <Link to={`/projects/${project.id}`} className="project-link">
+                    <div className="project-main">
+                      <span className="project-name">{project.name}</span>
+                      {project.description && (
+                        <span className="project-desc">{project.description}</span>
+                      )}
+                      <div className="project-progress">
+                        <div
+                          className="progress-track"
+                          role="progressbar"
+                          aria-valuenow={percent}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={`${project.name} progress`}
+                        >
+                          <div className="progress-fill" style={{ width: `${percent}%` }} />
+                        </div>
+                        <span className="progress-label">
+                          {project.taskCount === 0
+                            ? 'No tasks yet'
+                            : `${project.doneCount}/${project.taskCount} done`}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="project-side">
+                      {project.overdueCount > 0 && (
+                        <span className="badge badge-danger">{project.overdueCount} overdue</span>
+                      )}
+                      <span className="badge">{project.status}</span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

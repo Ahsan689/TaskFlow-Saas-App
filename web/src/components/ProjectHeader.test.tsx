@@ -20,6 +20,9 @@ const project: ProjectDto = {
   name: 'My project',
   description: null,
   status: 'Active',
+  taskCount: 0,
+  doneCount: 0,
+  overdueCount: 0,
   createdAtUtc: '',
   updatedAtUtc: '',
 };
