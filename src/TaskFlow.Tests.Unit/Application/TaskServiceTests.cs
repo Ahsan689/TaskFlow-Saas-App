@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TaskFlow.Application.Features.Tasks;
 using TaskFlow.Domain.Entities;
 using TaskFlow.Domain.Enums;
+using TaskFlow.Domain.Exceptions;
 using TaskFlow.Infrastructure.Persistence;
 using TaskFlow.Infrastructure.Persistence.Interceptors;
 using TaskFlow.Tests.Unit.Infrastructure;
@@ -55,6 +56,15 @@ public class TaskServiceTests
         _db.Projects.Add(project);
         _db.SaveChanges();
         return project.Id;
+    }
+
+    /// <summary>Adds a membership for the current tenant and returns the user's id.</summary>
+    private Guid SeedMember(TenantRole role = TenantRole.Member)
+    {
+        var userId = Guid.NewGuid();
+        _db.Memberships.Add(new Membership(userId, role)); // TenantId stamped by the interceptor
+        _db.SaveChanges();
+        return userId;
     }
 
     [Fact]
@@ -221,6 +231,88 @@ public class TaskServiceTests
         var sut = CreateSut();
 
         var result = await sut.UpdateAsync(bProjectId, bTask!.Id, new UpdateTaskRequest("Hacked", null));
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task UpdateAssigneeAsync_ForOwnTask_AssignsToTenantMember()
+    {
+        GivenCurrentTenant();
+        var projectId = SeedProject();
+        var memberId = SeedMember();
+        var sut = CreateSut();
+        var created = await sut.CreateAsync(projectId, new CreateTaskRequest("Do it", null));
+
+        var updated = await sut.UpdateAssigneeAsync(projectId, created!.Id, memberId);
+
+        Assert.NotNull(updated);
+        Assert.Equal(memberId, updated!.AssigneeUserId);
+
+        var saved = await _db.Tasks.SingleAsync();
+        Assert.Equal(memberId, saved.AssigneeUserId);
+    }
+
+    [Fact]
+    public async Task UpdateAssigneeAsync_WithNull_UnassignsTheTask()
+    {
+        GivenCurrentTenant();
+        var projectId = SeedProject();
+        var memberId = SeedMember();
+        var sut = CreateSut();
+        var created = await sut.CreateAsync(projectId, new CreateTaskRequest("Do it", null));
+        await sut.UpdateAssigneeAsync(projectId, created!.Id, memberId);
+
+        var updated = await sut.UpdateAssigneeAsync(projectId, created.Id, null);
+
+        Assert.NotNull(updated);
+        Assert.Null(updated!.AssigneeUserId);
+    }
+
+    [Fact]
+    public async Task UpdateAssigneeAsync_ToNonMember_ThrowsDomainException()
+    {
+        GivenCurrentTenant();
+        var projectId = SeedProject();
+        var sut = CreateSut();
+        var created = await sut.CreateAsync(projectId, new CreateTaskRequest("Do it", null));
+
+        await Assert.ThrowsAsync<DomainException>(
+            () => sut.UpdateAssigneeAsync(projectId, created!.Id, Guid.NewGuid()));
+
+        var saved = await _db.Tasks.SingleAsync();
+        Assert.Null(saved.AssigneeUserId);
+    }
+
+    [Fact]
+    public async Task UpdateAssigneeAsync_ToMemberOfAnotherTenant_ThrowsDomainException()
+    {
+        // Tenant B has a member.
+        GivenCurrentTenant("Tenant B");
+        var bMemberId = SeedMember();
+
+        // Tenant A has its own task; assigning tenant B's member must fail.
+        GivenCurrentTenant("Tenant A");
+        var projectId = SeedProject();
+        var sut = CreateSut();
+        var created = await sut.CreateAsync(projectId, new CreateTaskRequest("A-task", null));
+
+        await Assert.ThrowsAsync<DomainException>(
+            () => sut.UpdateAssigneeAsync(projectId, created!.Id, bMemberId));
+    }
+
+    [Fact]
+    public async Task UpdateAssigneeAsync_ForTaskOfAnotherTenant_ReturnsNull()
+    {
+        GivenCurrentTenant("Tenant B");
+        var bProjectId = SeedProject("B-only");
+        var bTask = await CreateSut().CreateAsync(bProjectId, new CreateTaskRequest("B-task", null));
+
+        GivenCurrentTenant("Tenant A");
+        var memberId = SeedMember();
+        var sut = CreateSut();
+
+        var result = await sut.UpdateAssigneeAsync(bProjectId, bTask!.Id, memberId);
 
         Assert.Null(result);
     }

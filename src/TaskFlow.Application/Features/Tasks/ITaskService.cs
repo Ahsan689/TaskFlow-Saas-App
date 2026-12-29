@@ -44,6 +44,15 @@ public interface ITaskService
     Task<TaskDto?> UpdateAsync(Guid projectId, Guid taskId, UpdateTaskRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Assigns a task to a tenant member, or unassigns it when
+    /// <paramref name="assigneeUserId"/> is <c>null</c>. Returns <c>null</c> if the
+    /// task does not exist for the current tenant under that project. Throws
+    /// <c>DomainException</c> if a non-null assignee is not a member of the current
+    /// tenant — which also prevents assigning a user from another tenant.
+    /// </summary>
+    Task<TaskDto?> UpdateAssigneeAsync(Guid projectId, Guid taskId, Guid? assigneeUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Deletes a task. Returns <c>true</c> if it was deleted, or <c>false</c> if it
     /// does not exist for the current tenant under that project (the API returns
     /// 404, not 403).

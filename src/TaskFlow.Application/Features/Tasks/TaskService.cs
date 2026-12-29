@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TaskFlow.Application.Common.Interfaces;
 using TaskFlow.Domain.Entities;
 using TaskFlow.Domain.Enums;
+using TaskFlow.Domain.Exceptions;
 
 namespace TaskFlow.Application.Features.Tasks;
 
@@ -99,6 +100,46 @@ public sealed class TaskService : ITaskService
         task.UpdateDescription(request.Description);
         await _db.SaveChangesAsync(cancellationToken);
 
+        return TaskDto.FromEntity(task);
+    }
+
+    public async Task<TaskDto?> UpdateAssigneeAsync(
+        Guid projectId,
+        Guid taskId,
+        Guid? assigneeUserId,
+        CancellationToken cancellationToken = default)
+    {
+        // Query-filtered to the current tenant: a task owned by another tenant (or
+        // under a different project) is not found, and the API returns 404.
+        var task = await _db.Tasks
+            .FirstOrDefaultAsync(t => t.Id == taskId && t.ProjectId == projectId, cancellationToken);
+
+        if (task is null)
+        {
+            return null;
+        }
+
+        if (assigneeUserId is null)
+        {
+            task.Unassign();
+        }
+        else
+        {
+            // The assignee must belong to the current tenant. The membership lookup
+            // runs through the global query filter, so a user from another tenant is
+            // not found — which both validates the input and keeps the assignment
+            // tenant-isolated. A 400 (not 404) because the task itself does exist.
+            var isMember = await _db.Memberships
+                .AnyAsync(m => m.UserId == assigneeUserId.Value, cancellationToken);
+            if (!isMember)
+            {
+                throw new DomainException("The assignee must be a member of this organization.");
+            }
+
+            task.AssignTo(assigneeUserId.Value);
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
         return TaskDto.FromEntity(task);
     }
 

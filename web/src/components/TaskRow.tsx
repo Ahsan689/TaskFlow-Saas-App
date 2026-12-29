@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createTaskSchema } from '../auth/schemas';
 import { api, ApiError } from '../lib/api';
 import { TASK_STATUS_LABEL, TASK_STATUS_ORDER, TASK_STATUS_VALUE } from '../lib/taskStatus';
-import type { TaskDto, TaskStatusName } from '../types';
+import type { MemberDto, TaskDto, TaskStatusName } from '../types';
 
 interface Props {
   task: TaskDto;
@@ -22,9 +22,23 @@ export function TaskRow({ task, projectId }: Props) {
 
   const basePath = `/api/projects/${projectId}/tasks/${task.id}`;
 
+  // Tenant members populate the assignee dropdown. React Query dedupes this key, so
+  // all task rows share one fetch (and the members page's cache).
+  const membersQuery = useQuery({
+    queryKey: ['members'],
+    queryFn: () => api.get<MemberDto[]>('/api/members'),
+  });
+  const members = membersQuery.data ?? [];
+
   const updateStatus = useMutation({
     mutationFn: (status: TaskStatusName) =>
       api.patch<TaskDto>(`${basePath}/status`, { status: TASK_STATUS_VALUE[status] }),
+    onSuccess: invalidate,
+  });
+
+  const updateAssignee = useMutation({
+    mutationFn: (assigneeUserId: string | null) =>
+      api.patch<TaskDto>(`${basePath}/assignee`, { assigneeUserId }),
     onSuccess: invalidate,
   });
 
@@ -111,6 +125,26 @@ export function TaskRow({ task, projectId }: Props) {
         {task.description && <span className="task-desc">{task.description}</span>}
       </div>
       <div className="task-actions">
+        <label className="status-select">
+          <span className="sr-only">Assignee</span>
+          <select
+            value={task.assigneeUserId ?? ''}
+            disabled={updateAssignee.isPending}
+            onChange={(e) => updateAssignee.mutate(e.target.value === '' ? null : e.target.value)}
+          >
+            <option value="">Unassigned</option>
+            {members.map((member) => (
+              <option key={member.userId} value={member.userId}>
+                {member.displayName ?? member.email}
+              </option>
+            ))}
+            {/* A member removed after assignment is no longer in the list; keep the
+                current value selectable so the dropdown still shows it. */}
+            {task.assigneeUserId && !members.some((m) => m.userId === task.assigneeUserId) && (
+              <option value={task.assigneeUserId}>Former member</option>
+            )}
+          </select>
+        </label>
         <label className="status-select">
           <span className="sr-only">Status</span>
           <select
