@@ -184,6 +184,12 @@ a {
   margin: 0;
 }
 
+.task-filters {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .muted {
   color: var(--muted);
 }
