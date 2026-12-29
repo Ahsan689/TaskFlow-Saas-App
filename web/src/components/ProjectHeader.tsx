@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createProjectSchema } from '../auth/schemas';
 import { api, ApiError } from '../lib/api';
+import { useToast } from '../toast/ToastContext';
 import type { ProjectDto } from '../types';
 
 interface Props {
@@ -13,6 +14,7 @@ interface Props {
 export function ProjectHeader({ project }: Props) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(project.name);
@@ -23,14 +25,15 @@ export function ProjectHeader({ project }: Props) {
 
   const updateProject = useMutation({
     mutationFn: (body: { name: string; description?: string }) => api.put<ProjectDto>(basePath, body),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       setEditing(false);
       setError(null);
+      toast.success(`Project “${updated.name}” updated.`);
       queryClient.invalidateQueries({ queryKey: ['project', project.id] });
       queryClient.invalidateQueries({ queryKey: ['projects'] });
     },
     onError: (err) => {
-      setError(
+      toast.error(
         err instanceof ApiError
           ? (err.firstFieldError ?? err.problem?.detail ?? err.message)
           : 'Could not save the project. Please try again.',
@@ -41,12 +44,13 @@ export function ProjectHeader({ project }: Props) {
   const deleteProject = useMutation({
     mutationFn: () => api.del<void>(basePath),
     onSuccess: () => {
+      toast.success('Project deleted.');
       queryClient.invalidateQueries({ queryKey: ['projects'] });
       navigate('/projects', { replace: true });
     },
     onError: (err) => {
       const forbidden = err instanceof ApiError && err.status === 403;
-      setError(
+      toast.error(
         forbidden
           ? 'You do not have permission to delete this project.'
           : 'Could not delete the project. Please try again.',
@@ -121,7 +125,6 @@ export function ProjectHeader({ project }: Props) {
           {deleteProject.isPending ? 'Deleting…' : 'Delete'}
         </button>
       </div>
-      {error && <span className="field-error">{error}</span>}
     </header>
   );
 }

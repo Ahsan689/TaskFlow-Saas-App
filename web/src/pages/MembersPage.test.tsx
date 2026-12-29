@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MembersPage } from './MembersPage';
 import { api } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
+import { ToastProvider } from '../toast/ToastContext';
 import type { MemberDto } from '../types';
 
 vi.mock('../lib/api', () => ({
@@ -42,9 +43,11 @@ function renderAs(role: 'Admin' | 'Viewer', userId = 'admin-1') {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <MembersPage />
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter>
+          <MembersPage />
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }

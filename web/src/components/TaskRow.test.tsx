@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TaskRow } from './TaskRow';
 import { api } from '../lib/api';
+import { ToastProvider } from '../toast/ToastContext';
 import type { TaskDto } from '../types';
 
 // Mock the API client so no real requests are made; the mutations call these.
@@ -33,9 +34,11 @@ function renderRow(taskOverride: TaskDto = task) {
   });
   return render(
     <QueryClientProvider client={client}>
-      <ul>
-        <TaskRow task={taskOverride} projectId="p1" />
-      </ul>
+      <ToastProvider>
+        <ul>
+          <TaskRow task={taskOverride} projectId="p1" />
+        </ul>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
