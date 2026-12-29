@@ -36,7 +36,7 @@ public class ProjectServiceTests
         _db = new AppDbContext(options, _tenantContext);
     }
 
-    private ProjectService CreateSut() => new(_db, _tenantContext);
+    private ProjectService CreateSut() => new(_db, _tenantContext, new TestTimeProvider(Now));
 
     /// <summary>Seeds a tenant on the given plan and makes it the current tenant.</summary>
     private Guid GivenCurrentTenant(PlanType plan)
@@ -57,6 +57,28 @@ public class ProjectServiceTests
             _db.Projects.Add(new Project($"Seed {i}"));
         }
 
+        _db.SaveChanges();
+    }
+
+    /// <summary>Adds a project for the current tenant and returns its id.</summary>
+    private Guid SeedProject(string name)
+    {
+        var project = new Project(name);
+        _db.Projects.Add(project);
+        _db.SaveChanges();
+        return project.Id;
+    }
+
+    /// <summary>Adds a task to a project (TenantId stamped by the interceptor).</summary>
+    private void SeedTask(Guid projectId, TaskItemStatus status = TaskItemStatus.Todo, DateOnly? dueDate = null)
+    {
+        var task = new TaskItem(projectId, "Task", null, dueDate);
+        if (status != TaskItemStatus.Todo)
+        {
+            task.MoveTo(status);
+        }
+
+        _db.Tasks.Add(task);
         _db.SaveChanges();
     }
 
@@ -135,6 +157,49 @@ public class ProjectServiceTests
         var result = await sut.ListAsync();
 
         Assert.Equal(new[] { "Apple", "Banana" }, result.Select(p => p.Name));
+    }
+
+    [Fact]
+    public async Task ListAsync_IncludesTaskCountsPerProject()
+    {
+        // "today" is 2026-01-01 (the fixed test clock).
+        GivenCurrentTenant(PlanType.Free);
+        var alpha = SeedProject("Alpha");
+        SeedProject("Beta"); // no tasks → all counts zero
+
+        SeedTask(alpha, TaskItemStatus.Done); // done, no due date
+        SeedTask(alpha, TaskItemStatus.Done, new DateOnly(2025, 1, 1)); // done + past due → NOT overdue
+        SeedTask(alpha, TaskItemStatus.Todo, new DateOnly(2025, 12, 1)); // overdue
+        SeedTask(alpha, TaskItemStatus.Todo, new DateOnly(2026, 6, 1)); // future
+        SeedTask(alpha, TaskItemStatus.InProgress); // no due date
+
+        var result = await CreateSut().ListAsync();
+
+        var a = result.Single(p => p.Name == "Alpha");
+        Assert.Equal(5, a.TaskCount);
+        Assert.Equal(2, a.DoneCount);
+        Assert.Equal(1, a.OverdueCount);
+
+        var b = result.Single(p => p.Name == "Beta");
+        Assert.Equal(0, b.TaskCount);
+        Assert.Equal(0, b.DoneCount);
+        Assert.Equal(0, b.OverdueCount);
+    }
+
+    [Fact]
+    public async Task GetAsync_IncludesTaskCounts()
+    {
+        GivenCurrentTenant(PlanType.Free);
+        var id = SeedProject("Mine");
+        SeedTask(id, TaskItemStatus.Done);
+        SeedTask(id, TaskItemStatus.Todo, new DateOnly(2025, 12, 1)); // overdue
+
+        var result = await CreateSut().GetAsync(id);
+
+        Assert.NotNull(result);
+        Assert.Equal(2, result!.TaskCount);
+        Assert.Equal(1, result.DoneCount);
+        Assert.Equal(1, result.OverdueCount);
     }
 
     [Fact]

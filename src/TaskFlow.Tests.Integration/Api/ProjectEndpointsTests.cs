@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using TaskFlow.Application.Features.Auth;
 using TaskFlow.Application.Features.Projects;
+using TaskFlow.Application.Features.Tasks;
+using TaskFlow.Domain.Enums;
 using TaskFlow.Tests.Integration.Fixtures;
 using Xunit;
 
@@ -70,6 +72,30 @@ public sealed class ProjectEndpointsTests : IAsyncLifetime
 
         var list = await client.GetFromJsonAsync<List<ProjectDto>>("/api/projects");
         Assert.Contains(list!, p => p.Id == dto.Id && p.Name == "Website");
+    }
+
+    [Fact]
+    public async Task List_IncludesTaskCountsForTheProject()
+    {
+        var client = await NewTenantClientAsync();
+        var created = await CreateProjectAsync(client, "Website");
+        var project = await created.Content.ReadFromJsonAsync<ProjectDto>();
+        var tasksBase = $"/api/projects/{project!.Id}/tasks";
+
+        // One Done, one overdue (past due, Todo), one future (Todo).
+        var doneTask = await client.PostAsJsonAsync(tasksBase, new CreateTaskRequest("Done one", null));
+        var doneDto = await doneTask.Content.ReadFromJsonAsync<TaskDto>();
+        await client.PatchAsJsonAsync(
+            $"{tasksBase}/{doneDto!.Id}/status", new UpdateTaskStatusRequest(TaskItemStatus.Done));
+        await client.PostAsJsonAsync(tasksBase, new CreateTaskRequest("Overdue", null, new DateOnly(2020, 1, 1)));
+        await client.PostAsJsonAsync(tasksBase, new CreateTaskRequest("Future", null, new DateOnly(2999, 1, 1)));
+
+        var list = await client.GetFromJsonAsync<List<ProjectDto>>("/api/projects");
+        var p = list!.Single(x => x.Id == project.Id);
+
+        Assert.Equal(3, p.TaskCount);
+        Assert.Equal(1, p.DoneCount);
+        Assert.Equal(1, p.OverdueCount);
     }
 
     [Fact]
