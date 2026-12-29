@@ -150,6 +150,23 @@ public sealed class TasksController : ControllerBase
         return updated is null ? NotFound() : Ok(updated);
     }
 
+    // Set or clear (null due date) the day a task is due. No boundary validator: a
+    // nullable date needs no shape rules, and a past date is valid (overdue tasks).
+    [HttpPatch("{taskId:guid}/due-date")]
+    [Authorize(Policy = ApiPolicies.RequireMember)]
+    [ProducesResponseType(typeof(TaskDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateDueDate(
+        Guid projectId,
+        Guid taskId,
+        UpdateTaskDueDateRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _tasks.UpdateDueDateAsync(
+            projectId, taskId, request.DueDate, cancellationToken);
+        return updated is null ? NotFound() : Ok(updated);
+    }
+
     [HttpDelete("{taskId:guid}")]
     [Authorize(Policy = ApiPolicies.RequireMember)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

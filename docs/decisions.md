@@ -5,6 +5,33 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Task due dates (backend)
+
+**Decision.** Tasks gain an optional **due date**, modelled as a `DateOnly?` (SQL
+`date` column), not a `DateTime`. It is set at creation (optional `DueDate` on
+`CreateTaskRequest`) and changed afterwards through a dedicated
+`PATCH /api/projects/{projectId}/tasks/{taskId}/due-date` endpoint (Member+), where a
+`null` body clears it — mirroring the assignee endpoint. There is **no past-date
+restriction**: an overdue task is a normal, valid state. A filtered index
+`(TenantId, DueDate) WHERE DueDate IS NOT NULL` backs upcoming/overdue queries without
+bloating rows that have no due date. The migration `AddTaskDueDate` adds a nullable
+column, so existing rows need no backfill.
+
+**Why.** A due date is a **calendar day**, not an instant: `DateOnly` carries no time
+or time zone, so "due 31 Dec" cannot drift a day when read in another zone, and it
+serializes as a clean `"2026-12-31"`. A separate PATCH endpoint (rather than folding the
+date into the existing `PUT` update) keeps the inline per-row control on the frontend a
+single-field call, consistent with how assignee already works. Tenant isolation is
+unchanged: the endpoint goes through the same query filter, and a cross-tenant task
+returns 404 (covered by a new unit and integration test).
+
+**Alternative considered.** Storing `DateTime? DueDateUtc`. Rejected: it invites
+time-of-day and time-zone handling the feature does not need, for no benefit. Also
+considered adding the date to the existing `PUT` body; deferred in favour of the
+focused PATCH so the UI can set/clear it without resending title and description.
+
+---
+
 ## 2026-12-29 — Task status filter (frontend)
 
 **Decision.** The project detail page gains a **status filter** next to the assignee

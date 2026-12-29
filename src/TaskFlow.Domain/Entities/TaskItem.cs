@@ -24,6 +24,13 @@ public class TaskItem : Entity, ITenantEntity, IAuditableEntity
     public TaskItemStatus Status { get; private set; }
     public Guid? AssigneeUserId { get; private set; }
 
+    /// <summary>
+    /// Optional day the task is due. A <see cref="DateOnly"/> (not a
+    /// <see cref="DateTime"/>) on purpose: a due date is a calendar day, not an
+    /// instant, so it carries no time or time zone to drift across.
+    /// </summary>
+    public DateOnly? DueDate { get; private set; }
+
     public DateTime CreatedAtUtc { get; set; }
     public DateTime UpdatedAtUtc { get; set; }
 
@@ -31,7 +38,7 @@ public class TaskItem : Entity, ITenantEntity, IAuditableEntity
     {
     }
 
-    public TaskItem(Guid projectId, string title, string? description = null)
+    public TaskItem(Guid projectId, string title, string? description = null, DateOnly? dueDate = null)
     {
         if (projectId == Guid.Empty)
         {
@@ -42,6 +49,7 @@ public class TaskItem : Entity, ITenantEntity, IAuditableEntity
         Rename(title);
         Description = Normalize(description);
         Status = TaskItemStatus.Todo;
+        DueDate = dueDate;
     }
 
     public void Rename(string title)
@@ -69,6 +77,9 @@ public class TaskItem : Entity, ITenantEntity, IAuditableEntity
     }
 
     public void Unassign() => AssigneeUserId = null;
+
+    /// <summary>Sets or clears (with <c>null</c>) the day the task is due.</summary>
+    public void SetDueDate(DateOnly? dueDate) => DueDate = dueDate;
 
     private static string? Normalize(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

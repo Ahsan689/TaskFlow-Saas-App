@@ -18,6 +18,38 @@ public class TaskItemTests
         Assert.Equal("Write tests", task.Title);
         Assert.Equal(TaskItemStatus.Todo, task.Status);
         Assert.Null(task.AssigneeUserId);
+        Assert.Null(task.DueDate);
+    }
+
+    [Fact]
+    public void Constructor_WithDueDate_SetsDueDate()
+    {
+        var due = new DateOnly(2026, 12, 31);
+
+        var task = new TaskItem(Guid.NewGuid(), "Task", dueDate: due);
+
+        Assert.Equal(due, task.DueDate);
+    }
+
+    [Fact]
+    public void SetDueDate_WithValue_SetsDueDate()
+    {
+        var task = new TaskItem(Guid.NewGuid(), "Task");
+        var due = new DateOnly(2027, 1, 15);
+
+        task.SetDueDate(due);
+
+        Assert.Equal(due, task.DueDate);
+    }
+
+    [Fact]
+    public void SetDueDate_WithNull_ClearsDueDate()
+    {
+        var task = new TaskItem(Guid.NewGuid(), "Task", dueDate: new DateOnly(2027, 1, 1));
+
+        task.SetDueDate(null);
+
+        Assert.Null(task.DueDate);
     }
 
     [Fact]

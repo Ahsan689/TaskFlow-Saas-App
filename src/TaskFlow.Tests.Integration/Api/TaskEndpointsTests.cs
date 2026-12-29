@@ -360,6 +360,60 @@ public sealed class TaskEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Create_WithDueDate_Returns201_WithTheDueDate()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+        var due = new DateOnly(2027, 2, 14);
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks",
+            new CreateTaskRequest("Launch", null, due));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var task = await response.Content.ReadFromJsonAsync<TaskDto>();
+        Assert.Equal(due, task!.DueDate);
+    }
+
+    [Fact]
+    public async Task UpdateDueDate_SetThenClear_RoundTrips()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+        var task = await CreateTaskReadAsync(client, project.Id, "Plan it");
+        var due = new DateOnly(2027, 6, 30);
+
+        var set = await client.PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}/due-date",
+            new UpdateTaskDueDateRequest(due));
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        var withDue = await set.Content.ReadFromJsonAsync<TaskDto>();
+        Assert.Equal(due, withDue!.DueDate);
+
+        var clear = await client.PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}/due-date",
+            new UpdateTaskDueDateRequest(null));
+        Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
+        var cleared = await clear.Content.ReadFromJsonAsync<TaskDto>();
+        Assert.Null(cleared!.DueDate);
+    }
+
+    [Fact]
+    public async Task UpdateDueDate_ForAnotherTenantsTask_Returns404()
+    {
+        var tenantA = await NewTenantClientAsync();
+        var aProject = await CreateProjectAsync(tenantA, "A-only");
+        var aTask = await CreateTaskReadAsync(tenantA, aProject.Id, "A-task");
+
+        var tenantB = await NewTenantClientAsync();
+        var response = await tenantB.PatchAsJsonAsync(
+            $"/api/projects/{aProject.Id}/tasks/{aTask.Id}/due-date",
+            new UpdateTaskDueDateRequest(new DateOnly(2027, 1, 1)));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Delete_ForOwnTask_Returns204_AndRemovesItFromTheList()
     {
         var client = await NewTenantClientAsync();
