@@ -5,6 +5,28 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Task due-date filter (frontend)
+
+**Decision.** The project detail page gains a third filter next to status and assignee:
+a due-date dropdown with "Any due date", "Overdue", "Due this week" (today through the
+next `DUE_SOON_DAYS` = 7 days), and "No due date". Like the others it is **client-side**
+over the already-fetched tasks, a pure helper `filterTasksByDue(tasks, filter, today)` in
+`lib/taskFilter.ts`; "overdue" reuses `isOverdue`, and the week horizon uses a small
+`addDaysIso` calendar-step helper. All three filters **compose** and share the single
+"No tasks match this filter." message.
+
+**Why.** Consistent with the status/assignee filters and the same reasoning: the list is
+already loaded, so filtering in the client is instant and needs no new endpoint. Reusing
+`isOverdue` keeps the "overdue" meaning identical to the row badge, so the filter and the
+highlight can never disagree. Comparing ISO date strings (with an injectable `today`)
+keeps it time-zone-safe and unit-testable.
+
+**Alternative considered.** A server-side due-date query param, or folding due state into
+the status filter. Rejected for the same scale reasons as the earlier filters, and because
+a separate orthogonal control is clearer than overloading status.
+
+---
+
 ## 2026-12-29 — Task due dates (frontend)
 
 **Decision.** The project detail page exposes the due date: an optional date field on

@@ -1,4 +1,4 @@
-import { isOverdue, todayIso } from './dueDate';
+import { addDaysIso, isOverdue, todayIso } from './dueDate';
 
 describe('isOverdue', () => {
   const today = '2026-12-29';
@@ -28,5 +28,15 @@ describe('isOverdue', () => {
 describe('todayIso', () => {
   it('formats a date as a zero-padded local ISO day', () => {
     expect(todayIso(new Date(2026, 0, 3))).toBe('2026-01-03');
+  });
+});
+
+describe('addDaysIso', () => {
+  it('adds days within a month', () => {
+    expect(addDaysIso('2026-12-20', 7)).toBe('2026-12-27');
+  });
+
+  it('rolls over a month and year boundary', () => {
+    expect(addDaysIso('2026-12-29', 7)).toBe('2027-01-05');
   });
 });
