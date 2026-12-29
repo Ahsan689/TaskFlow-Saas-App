@@ -5,6 +5,29 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Task status filter (frontend)
+
+**Decision.** The project detail page gains a **status filter** next to the assignee
+filter: "All statuses" plus one entry per status ("To do", "In progress", "Done", from
+`TASK_STATUS_ORDER`/`TASK_STATUS_LABEL`). Like the assignee filter it is **client-side**
+over the already-fetched tasks, implemented as a pure helper
+`filterTasksByStatus(tasks, filter)` in `lib/taskFilter.ts` (`''` = all, otherwise a
+`TaskStatusName`). The two filters **compose** — the list shows tasks matching both — and
+the shared "No tasks match this filter." message covers the combined result. Both selects
+sit in a `.task-filters` flex row in the card header.
+
+**Why.** Consistent with the assignee filter and the same reasoning: the task list is
+already loaded in full, so filtering in the client is instant and needs no new endpoint.
+A separate pure function keeps each rule independently unit-testable and lets the page
+compose them with plain function calls.
+
+**Alternative considered.** Folding status into a single combined filter value or a
+server-side `?status=` query param. Rejected the combined value as less clear than two
+orthogonal selects; deferred the server param for the same scale reasons as the assignee
+filter.
+
+---
+
 ## 2026-12-29 — Task assignee filter (frontend)
 
 **Decision.** The project detail page gains an **assignee filter** above the task

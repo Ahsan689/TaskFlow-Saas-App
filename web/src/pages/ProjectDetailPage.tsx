@@ -4,7 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthContext';
 import { createTaskSchema } from '../auth/schemas';
 import { api, ApiError } from '../lib/api';
-import { UNASSIGNED, filterTasksByAssignee } from '../lib/taskFilter';
+import { UNASSIGNED, filterTasksByAssignee, filterTasksByStatus } from '../lib/taskFilter';
+import { TASK_STATUS_LABEL, TASK_STATUS_ORDER } from '../lib/taskStatus';
+import type { StatusFilter } from '../lib/taskFilter';
 import { TaskRow } from '../components/TaskRow';
 import { ProjectHeader } from '../components/ProjectHeader';
 import type { MemberDto, ProjectDto, TaskDto } from '../types';
@@ -37,6 +39,7 @@ export function ProjectDetailPage() {
   const members = membersQuery.data ?? [];
 
   const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -133,25 +136,41 @@ export function ProjectDetailPage() {
         <div className="card-header">
           <h2>Tasks</h2>
           {tasksQuery.data && tasksQuery.data.length > 0 && (
-            <label className="status-select">
-              <span className="sr-only">Filter by assignee</span>
-              <select
-                value={assigneeFilter}
-                onChange={(e) => setAssigneeFilter(e.target.value)}
-              >
-                <option value="">All assignees</option>
-                {currentUser && <option value={currentUser.userId}>Assigned to me</option>}
-                <option value={UNASSIGNED}>Unassigned</option>
-                {members
-                  // The current user is already covered by "Assigned to me".
-                  .filter((m) => m.userId !== currentUser?.userId)
-                  .map((member) => (
-                    <option key={member.userId} value={member.userId}>
-                      {member.displayName ?? member.email}
+            <div className="task-filters">
+              <label className="status-select">
+                <span className="sr-only">Filter by status</span>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+                >
+                  <option value="">All statuses</option>
+                  {TASK_STATUS_ORDER.map((status) => (
+                    <option key={status} value={status}>
+                      {TASK_STATUS_LABEL[status]}
                     </option>
                   ))}
-              </select>
-            </label>
+                </select>
+              </label>
+              <label className="status-select">
+                <span className="sr-only">Filter by assignee</span>
+                <select
+                  value={assigneeFilter}
+                  onChange={(e) => setAssigneeFilter(e.target.value)}
+                >
+                  <option value="">All assignees</option>
+                  {currentUser && <option value={currentUser.userId}>Assigned to me</option>}
+                  <option value={UNASSIGNED}>Unassigned</option>
+                  {members
+                    // The current user is already covered by "Assigned to me".
+                    .filter((m) => m.userId !== currentUser?.userId)
+                    .map((member) => (
+                      <option key={member.userId} value={member.userId}>
+                        {member.displayName ?? member.email}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </div>
           )}
         </div>
         {tasksQuery.isLoading && <p>Loading…</p>}
@@ -160,7 +179,10 @@ export function ProjectDetailPage() {
           <p className="muted">No tasks yet. Add your first one above.</p>
         )}
         {tasksQuery.data && tasksQuery.data.length > 0 && (() => {
-          const visibleTasks = filterTasksByAssignee(tasksQuery.data, assigneeFilter);
+          const visibleTasks = filterTasksByStatus(
+            filterTasksByAssignee(tasksQuery.data, assigneeFilter),
+            statusFilter,
+          );
           if (visibleTasks.length === 0) {
             return <p className="muted">No tasks match this filter.</p>;
           }
