@@ -5,6 +5,29 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Task assignee filter (frontend)
+
+**Decision.** The project detail page gains an **assignee filter** above the task
+list: "All assignees", "Assigned to me", "Unassigned", and one entry per other tenant
+member. Filtering is **client-side** over the already-fetched tasks — no API change and
+no extra request (the member options reuse the shared `['members']` query). The filter
+logic is a pure helper, `filterTasksByAssignee(tasks, filter)` in `lib/taskFilter.ts`
+(`''` = all, `UNASSIGNED` sentinel = no assignee, otherwise a user id), so it is unit
+tested without rendering the page. When a filter matches nothing, the list shows "No
+tasks match this filter." The current user is listed only as "Assigned to me" (not
+duplicated under their name).
+
+**Why.** The task list for a project is already loaded in full, so filtering in the
+client is instant and avoids a new endpoint/query-param surface. Extracting the rule to
+a pure function keeps the page thin and the behaviour cheaply testable.
+
+**Alternative considered.** A server-side `?assigneeUserId=` query param on the tasks
+endpoint. Deferred: it adds API surface and a round-trip per filter change for no
+benefit at the current scale; it becomes worthwhile only if task lists grow large enough
+to paginate, at which point filtering should move server-side with pagination.
+
+---
+
 ## 2026-12-29 — Toast notifications (frontend)
 
 **Decision.** A small toast system (`toast/ToastContext.tsx`: `ToastProvider` +
