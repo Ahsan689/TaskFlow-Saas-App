@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../auth/AuthContext';
 import { createTaskSchema } from '../auth/schemas';
 import { api, ApiError } from '../lib/api';
+import { UNASSIGNED, filterTasksByAssignee } from '../lib/taskFilter';
 import { TaskRow } from '../components/TaskRow';
 import { ProjectHeader } from '../components/ProjectHeader';
-import type { ProjectDto, TaskDto } from '../types';
+import type { MemberDto, ProjectDto, TaskDto } from '../types';
 
 export function ProjectDetailPage() {
   const { projectId = '' } = useParams();
   const queryClient = useQueryClient();
+  const { currentUser } = useAuth();
 
   const projectQuery = useQuery({
     queryKey: ['project', projectId],
@@ -24,6 +27,16 @@ export function ProjectDetailPage() {
     // Only fetch tasks once we know the project is visible to this tenant.
     enabled: projectQuery.isSuccess,
   });
+
+  // Members populate the assignee filter options (shared ['members'] cache).
+  const membersQuery = useQuery({
+    queryKey: ['members'],
+    queryFn: () => api.get<MemberDto[]>('/api/members'),
+    enabled: projectQuery.isSuccess,
+  });
+  const members = membersQuery.data ?? [];
+
+  const [assigneeFilter, setAssigneeFilter] = useState('');
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -117,19 +130,48 @@ export function ProjectDetailPage() {
       </section>
 
       <section className="card">
-        <h2>Tasks</h2>
+        <div className="card-header">
+          <h2>Tasks</h2>
+          {tasksQuery.data && tasksQuery.data.length > 0 && (
+            <label className="status-select">
+              <span className="sr-only">Filter by assignee</span>
+              <select
+                value={assigneeFilter}
+                onChange={(e) => setAssigneeFilter(e.target.value)}
+              >
+                <option value="">All assignees</option>
+                {currentUser && <option value={currentUser.userId}>Assigned to me</option>}
+                <option value={UNASSIGNED}>Unassigned</option>
+                {members
+                  // The current user is already covered by "Assigned to me".
+                  .filter((m) => m.userId !== currentUser?.userId)
+                  .map((member) => (
+                    <option key={member.userId} value={member.userId}>
+                      {member.displayName ?? member.email}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+        </div>
         {tasksQuery.isLoading && <p>Loading…</p>}
         {tasksQuery.isError && <p className="form-error">Could not load tasks.</p>}
         {tasksQuery.data && tasksQuery.data.length === 0 && (
           <p className="muted">No tasks yet. Add your first one above.</p>
         )}
-        {tasksQuery.data && tasksQuery.data.length > 0 && (
-          <ul className="task-list">
-            {tasksQuery.data.map((task) => (
-              <TaskRow key={task.id} task={task} projectId={projectId} />
-            ))}
-          </ul>
-        )}
+        {tasksQuery.data && tasksQuery.data.length > 0 && (() => {
+          const visibleTasks = filterTasksByAssignee(tasksQuery.data, assigneeFilter);
+          if (visibleTasks.length === 0) {
+            return <p className="muted">No tasks match this filter.</p>;
+          }
+          return (
+            <ul className="task-list">
+              {visibleTasks.map((task) => (
+                <TaskRow key={task.id} task={task} projectId={projectId} />
+              ))}
+            </ul>
+          );
+        })()}
       </section>
     </div>
   );
