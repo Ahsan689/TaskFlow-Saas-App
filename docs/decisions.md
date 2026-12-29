@@ -5,6 +5,30 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Consistent error feedback + ProjectDetailPage tests (frontend)
+
+**Decision.** Settle one error-feedback convention across the app: **client-side field
+validation (zod) shows inline** next to the field, while **server/mutation errors show as
+a toast**. The task-create form on the project detail page was the last place still
+rendering a server error inline (`formError`); it now raises a toast like every other
+mutation (projects, members, task row). Query *load* failures stay inline (a small
+`.form-error` line in the card), since there is no action to confirm. Added the first
+component tests for `ProjectDetailPage`: task listing, the status and due-date filters
+(including that "overdue" excludes Done tasks), the combined empty-state message, and the
+create-error toast.
+
+**Why.** Mixed feedback styles for the same class of error are confusing and were an
+accident of incremental work, not a decision. One rule (validation inline, server errors
+transient) is predictable and matches the rest of the UI. The page had grown three
+composable filters and a create form with zero component coverage; these tests lock in the
+wiring the pure-helper tests can't see.
+
+**Alternative considered.** Routing load errors through toasts too. Rejected: a load
+failure is a persistent state of the view, better shown in place than as a message that
+auto-dismisses.
+
+---
+
 ## 2026-12-29 — Task due-date filter (frontend)
 
 **Decision.** The project detail page gains a third filter next to status and assignee:
