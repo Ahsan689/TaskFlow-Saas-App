@@ -29,6 +29,14 @@ export interface TaskDto {
 /** Task workflow states, as the API returns them (TaskItemStatus enum names). */
 export type TaskStatusName = 'Todo' | 'InProgress' | 'Done';
 
+export interface MemberDto {
+  userId: string;
+  email: string;
+  displayName: string | null;
+  /** Tenant role name (TenantRole enum): "Viewer" | "Member" | "Admin" | "Owner". */
+  role: string;
+}
+
 /** RFC 7807 error body the API returns for failures. */
 export interface ProblemDetails {
   title?: string;

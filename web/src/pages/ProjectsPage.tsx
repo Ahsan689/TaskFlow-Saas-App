@@ -63,9 +63,14 @@ export function ProjectsPage() {
     <div className="page">
       <header className="page-header">
         <h1>Projects</h1>
-        <button type="button" className="secondary" onClick={logout}>
-          Sign out
-        </button>
+        <div className="task-actions">
+          <Link to="/members" className="back-link">
+            Members
+          </Link>
+          <button type="button" className="secondary" onClick={logout}>
+            Sign out
+          </button>
+        </div>
       </header>
 
       <section className="card">

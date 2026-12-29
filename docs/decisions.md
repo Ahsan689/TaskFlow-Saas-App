@@ -5,6 +5,33 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Members management (frontend)
+
+**Decision.** A `/members` page (protected route, linked from the Projects header)
+lists the tenant's members and, for Admin+ users, adds members, changes roles, and
+removes them — mirroring the `api/members` surface. The current user's role and id
+are read client-side from the **access-token claims** (`decodeToken` in `lib/jwt.ts`,
+exposed as `currentUser` on `AuthContext`) purely to tailor the UI: the "Add member"
+form and per-row controls appear only for Admin+, and a row's controls are hidden for
+the **Owner** (immutable) and for the signed-in user's **own** row (no self-lockout).
+Role name↔number mapping lives in `lib/roles.ts` (`ROLE_VALUE`, `ASSIGNABLE_ROLES`,
+`isAtLeast`). The add form reuses the shared zod password policy; 409 shows
+"already registered", 400 surfaces the plan-limit/field message, 403 a permission
+message. Covered by Vitest tests for `roles`, `jwt`, and `MembersPage` (list,
+control-gating by role/owner/self, add/change/remove calls).
+
+**Why.** Reading the JWT for role/id avoids an extra `/api/auth/me` round-trip and
+keeps the gating in one place. The UI gating is **cosmetic only** — the server still
+authorizes every call (the page handles the 403/404/409/400 it can still receive), so
+a tampered token cannot escalate anything. Hiding Owner/self controls matches the
+backend guards exactly, so the common cases never produce an error.
+
+**Alternative considered.** A dedicated `/api/auth/me` endpoint feeding `currentUser`.
+Deferred: the token already carries the role and subject, so decoding it is simpler
+and needs no new endpoint; `me` can come later if more profile data is needed.
+
+---
+
 ## 2026-12-28 — Members management (backend)
 
 **Decision.** A tenant's members are managed under `api/members`: `GET` lists them
