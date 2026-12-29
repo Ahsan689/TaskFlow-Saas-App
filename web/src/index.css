@@ -297,6 +297,32 @@ a {
   color: var(--muted);
 }
 
+.task-overdue {
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #fecaca;
+  background: #7f1d1d;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+.due-input {
+  padding: 0.35rem 0.5rem;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.due-input.is-overdue {
+  border-color: #b91c1c;
+  color: #fecaca;
+}
+
 .task-actions {
   display: flex;
   align-items: center;

@@ -43,15 +43,17 @@ export function ProjectDetailPage() {
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [dueDate, setDueDate] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
   const createTask = useMutation({
-    mutationFn: (body: { title: string; description?: string }) =>
+    mutationFn: (body: { title: string; description?: string; dueDate?: string }) =>
       api.post<TaskDto>(`/api/projects/${projectId}/tasks`, body),
     onSuccess: () => {
       setTitle('');
       setDescription('');
+      setDueDate('');
       setFormError(null);
       queryClient.invalidateQueries({ queryKey: ['tasks', projectId] });
     },
@@ -81,7 +83,10 @@ export function ProjectDetailPage() {
       return;
     }
     setFieldErrors({});
-    createTask.mutate(parsed.data);
+    createTask.mutate({
+      ...parsed.data,
+      dueDate: dueDate === '' ? undefined : dueDate,
+    });
   }
 
   // A project that does not exist for this tenant comes back as 404.
@@ -124,6 +129,10 @@ export function ProjectDetailPage() {
             {fieldErrors.description && (
               <span className="field-error">{fieldErrors.description}</span>
             )}
+          </label>
+          <label>
+            Due date <span className="optional">(optional)</span>
+            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
           </label>
           {formError && <p className="form-error">{formError}</p>}
           <button type="submit" disabled={createTask.isPending}>

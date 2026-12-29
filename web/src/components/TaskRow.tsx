@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createTaskSchema } from '../auth/schemas';
 import { api, ApiError } from '../lib/api';
 import { TASK_STATUS_LABEL, TASK_STATUS_ORDER, TASK_STATUS_VALUE } from '../lib/taskStatus';
+import { isOverdue } from '../lib/dueDate';
 import { useToast } from '../toast/ToastContext';
 import type { MemberDto, TaskDto, TaskStatusName } from '../types';
 
@@ -66,6 +67,13 @@ export function TaskRow({ task, projectId }: Props) {
           : 'Could not save the task. Please try again.',
       );
     },
+  });
+
+  const updateDueDate = useMutation({
+    mutationFn: (dueDate: string | null) =>
+      api.patch<TaskDto>(`${basePath}/due-date`, { dueDate }),
+    onSuccess: invalidate,
+    onError: () => toast.error('Could not update the due date. Please try again.'),
   });
 
   const deleteTask = useMutation({
@@ -132,13 +140,29 @@ export function TaskRow({ task, projectId }: Props) {
     );
   }
 
+  const overdue = isOverdue(task);
+
   return (
     <li className={task.status === 'Done' ? 'task-done' : undefined}>
       <div className="task-main">
-        <span className="task-title">{task.title}</span>
+        <span className="task-title">
+          {task.title}
+          {overdue && <span className="task-overdue">Overdue</span>}
+        </span>
         {task.description && <span className="task-desc">{task.description}</span>}
       </div>
       <div className="task-actions">
+        <label className="status-select">
+          <span className="sr-only">Due date</span>
+          <input
+            type="date"
+            aria-label="Due date"
+            className={overdue ? 'due-input is-overdue' : 'due-input'}
+            value={task.dueDate ?? ''}
+            disabled={updateDueDate.isPending}
+            onChange={(e) => updateDueDate.mutate(e.target.value === '' ? null : e.target.value)}
+          />
+        </label>
         <label className="status-select">
           <span className="sr-only">Assignee</span>
           <select

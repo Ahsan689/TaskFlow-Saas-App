@@ -22,6 +22,8 @@ export interface TaskDto {
   description: string | null;
   status: TaskStatusName;
   assigneeUserId: string | null;
+  /** Optional day the task is due, as an ISO date ("2026-12-31"), or null. */
+  dueDate: string | null;
   createdAtUtc: string;
   updatedAtUtc: string;
 }

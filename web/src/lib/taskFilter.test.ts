@@ -9,6 +9,7 @@ function task(id: string, assigneeUserId: string | null, status: TaskStatusName 
     description: null,
     status,
     assigneeUserId,
+    dueDate: null,
     createdAtUtc: '',
     updatedAtUtc: '',
   };
