@@ -3,6 +3,7 @@ import {
   filterTasksByAssignee,
   filterTasksByDue,
   filterTasksByStatus,
+  sortTasksByDue,
 } from './taskFilter';
 import type { TaskDto, TaskStatusName } from '../types';
 
@@ -98,5 +99,42 @@ describe('filterTasksByDue', () => {
 
   it('keeps tasks due from today through the next week for "week"', () => {
     expect(filterTasksByDue(dated, 'week', today).map((t) => t.id)).toEqual(['today', 'soon']);
+  });
+});
+
+describe('sortTasksByDue', () => {
+  const unsorted = [
+    dueTask('mid', '2027-02-01'),
+    dueTask('none', null),
+    dueTask('early', '2027-01-01'),
+    dueTask('late', '2027-03-01'),
+  ];
+
+  it('returns the input order for an empty sort', () => {
+    expect(sortTasksByDue(unsorted, '').map((t) => t.id)).toEqual(['mid', 'none', 'early', 'late']);
+  });
+
+  it('sorts ascending with undated tasks last', () => {
+    expect(sortTasksByDue(unsorted, 'dueAsc').map((t) => t.id)).toEqual([
+      'early',
+      'mid',
+      'late',
+      'none',
+    ]);
+  });
+
+  it('sorts descending with undated tasks last', () => {
+    expect(sortTasksByDue(unsorted, 'dueDesc').map((t) => t.id)).toEqual([
+      'late',
+      'mid',
+      'early',
+      'none',
+    ]);
+  });
+
+  it('does not mutate the input array', () => {
+    const copy = [...unsorted];
+    sortTasksByDue(unsorted, 'dueAsc');
+    expect(unsorted).toEqual(copy);
   });
 });

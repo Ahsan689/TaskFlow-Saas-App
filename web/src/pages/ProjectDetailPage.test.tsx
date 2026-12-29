@@ -131,6 +131,21 @@ describe('ProjectDetailPage', () => {
     expect(screen.queryByText('Alpha')).toBeNull();
   });
 
+  it('sorts by due date (soonest first, undated last)', async () => {
+    mockGet();
+    const user = userEvent.setup();
+    const { container } = renderPage();
+    await screen.findByText('Alpha');
+
+    await user.selectOptions(screen.getByLabelText('Sort tasks'), 'dueAsc');
+
+    // Beta 2020-01-01, Gamma 2020-02-01, then Alpha (no due date) last.
+    const titles = Array.from(container.querySelectorAll('.task-title')).map(
+      (el) => el.firstChild?.textContent,
+    );
+    expect(titles).toEqual(['Beta', 'Gamma', 'Alpha']);
+  });
+
   it('shows the empty message when filters match nothing', async () => {
     mockGet();
     const user = userEvent.setup();
