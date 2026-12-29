@@ -237,6 +237,45 @@ a {
   white-space: nowrap;
 }
 
+.badge-danger {
+  background: #7f1d1d;
+  color: #fecaca;
+}
+
+.project-side {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.project-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.35rem;
+}
+
+.progress-track {
+  width: 140px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--primary);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.progress-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 /* ---- Project detail / tasks ---- */
 .project-link {
   display: flex;

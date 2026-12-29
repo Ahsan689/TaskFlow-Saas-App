@@ -5,6 +5,26 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Project progress on the projects list (frontend)
+
+**Decision.** Each project on the projects list shows a progress bar and a
+"{done}/{total} done" label (or "No tasks yet"), plus a red "{n} overdue" badge when
+`overdueCount > 0`, using the counts the list endpoint now returns. The bar is a native
+`role="progressbar"` with `aria-valuenow/min/max` and an `aria-label`, so it is readable
+and testable. Added the first component tests for `ProjectsPage` (progress label and
+percent, empty state, overdue badge).
+
+**Why.** The counts already arrive with the list, so the progress is free to render — no
+extra request. An accessible progressbar role beats a bare styled div for screen readers
+and gives the test a stable hook. ProjectsPage previously had no component coverage; these
+tests lock in the roll-up display.
+
+**Alternative considered.** Computing progress on the client by fetching each project's
+tasks. Rejected: that is an N+1 of requests for data the server already aggregated in one
+query (see the backend decision).
+
+---
+
 ## 2026-12-29 — Project task counts (backend)
 
 **Decision.** `ProjectDto` gains `TaskCount`, `DoneCount` and `OverdueCount` so the
