@@ -5,6 +5,34 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Task assignee (backend)
+
+**Decision.** `PATCH /api/projects/{projectId}/tasks/{taskId}/assignee` assigns a task
+to a tenant member, or unassigns it when the body's `assigneeUserId` is `null`
+(Member+). The domain already had `TaskItem.AssignTo`/`Unassign`, the `AssigneeUserId`
+column, and its index, so **no migration** was needed and `TaskDto` already carried
+the field. `ITaskService.UpdateAssigneeAsync` returns `null` for a task not visible to
+the current tenant (→ 404) and throws `DomainException` (→ 400) if a non-null assignee
+is not a member of the current tenant. The membership check runs through the global
+query filter, so a user from **another tenant** is "not a member" → 400, which both
+validates the input and keeps assignment tenant-isolated. No boundary validator (the
+only rule is database-state based). Covered by unit tests (assign/unassign, non-member
+400, cross-tenant member 400, foreign task 404) and endpoint tests (incl. RBAC 403 for
+a Viewer).
+
+**Why.** A dedicated `PATCH .../assignee` mirrors the existing `PATCH .../status`
+(single-field change) and is distinct from the title/description `PUT`. Validating the
+assignee against the tenant's memberships is the key isolation guard — without it a
+caller could set `AssigneeUserId` to any GUID, including a user in another tenant.
+Returning the id (not an enriched name) keeps the task surface simple; the client maps
+ids to members via `GET /api/members`.
+
+**Alternative considered.** Enriching `TaskDto` with the assignee's email/display name
+(a join per task list). Deferred: the frontend already loads the members list to render
+the assignee dropdown, so it can map the id locally without a heavier task query.
+
+---
+
 ## 2026-12-29 — Members management (frontend)
 
 **Decision.** A `/members` page (protected route, linked from the Projects header)

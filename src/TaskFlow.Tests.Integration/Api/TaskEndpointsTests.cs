@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using TaskFlow.Application.Features.Auth;
+using TaskFlow.Application.Features.Members;
 using TaskFlow.Application.Features.Projects;
 using TaskFlow.Application.Features.Tasks;
 using TaskFlow.Domain.Enums;
@@ -56,6 +57,36 @@ public sealed class TaskEndpointsTests : IAsyncLifetime
 
     private static Task<HttpResponseMessage> CreateTaskAsync(HttpClient client, Guid projectId, string title) =>
         client.PostAsJsonAsync($"/api/projects/{projectId}/tasks", new CreateTaskRequest(title, null));
+
+    private static async Task<TaskDto> CreateTaskReadAsync(HttpClient client, Guid projectId, string title)
+    {
+        var response = await CreateTaskAsync(client, projectId, title);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<TaskDto>())!;
+    }
+
+    private const string MemberPassword = "Str0ngPass1";
+
+    /// <summary>Adds a member to the caller's tenant and returns it.</summary>
+    private static async Task<MemberDto> AddMemberAsync(HttpClient client, TenantRole role = TenantRole.Member)
+    {
+        var response = await client.PostAsJsonAsync("/api/members",
+            new AddMemberRequest(UniqueEmail(), MemberPassword, "A Member", role));
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<MemberDto>())!;
+    }
+
+    /// <summary>Returns a client authenticated as the given existing user.</summary>
+    private async Task<HttpClient> ClientForAsync(string email)
+    {
+        var client = _factory.CreateClient();
+        var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(email, MemberPassword));
+        response.EnsureSuccessStatusCode();
+        var tokens = await response.Content.ReadFromJsonAsync<AuthResult>();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", tokens!.AccessToken);
+        return client;
+    }
 
     [Fact]
     public async Task Tasks_WithoutToken_Returns401()
@@ -224,6 +255,108 @@ public sealed class TaskEndpointsTests : IAsyncLifetime
             new UpdateTaskRequest("Hacked", null));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Assign_ToTenantMember_Returns200_WithAssignee()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+        var task = await CreateTaskReadAsync(client, project.Id, "Build it");
+        var member = await AddMemberAsync(client);
+
+        var response = await client.PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}/assignee",
+            new UpdateTaskAssigneeRequest(member.UserId));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<TaskDto>();
+        Assert.Equal(member.UserId, updated!.AssigneeUserId);
+    }
+
+    [Fact]
+    public async Task Assign_ThenUnassign_ClearsTheAssignee()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+        var task = await CreateTaskReadAsync(client, project.Id, "Build it");
+        var member = await AddMemberAsync(client);
+        await client.PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}/assignee",
+            new UpdateTaskAssigneeRequest(member.UserId));
+
+        var response = await client.PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}/assignee",
+            new UpdateTaskAssigneeRequest(null));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<TaskDto>();
+        Assert.Null(updated!.AssigneeUserId);
+    }
+
+    [Fact]
+    public async Task Assign_ToNonMember_Returns400()
+    {
+        var client = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(client, "Website");
+        var task = await CreateTaskReadAsync(client, project.Id, "Build it");
+
+        var response = await client.PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}/assignee",
+            new UpdateTaskAssigneeRequest(Guid.NewGuid()));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Assign_ToAnotherTenantsUser_Returns400()
+    {
+        // Tenant B has a member.
+        var tenantB = await NewTenantClientAsync();
+        var bMember = await AddMemberAsync(tenantB);
+
+        // Tenant A cannot assign its task to tenant B's user.
+        var tenantA = await NewTenantClientAsync();
+        var aProject = await CreateProjectAsync(tenantA, "A-only");
+        var aTask = await CreateTaskReadAsync(tenantA, aProject.Id, "A-task");
+
+        var response = await tenantA.PatchAsJsonAsync(
+            $"/api/projects/{aProject.Id}/tasks/{aTask.Id}/assignee",
+            new UpdateTaskAssigneeRequest(bMember.UserId));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Assign_ForAnotherTenantsTask_Returns404()
+    {
+        var tenantA = await NewTenantClientAsync();
+        var aProject = await CreateProjectAsync(tenantA, "A-only");
+        var aTask = await CreateTaskReadAsync(tenantA, aProject.Id, "A-task");
+
+        var tenantB = await NewTenantClientAsync();
+        var bMember = await AddMemberAsync(tenantB);
+        var response = await tenantB.PatchAsJsonAsync(
+            $"/api/projects/{aProject.Id}/tasks/{aTask.Id}/assignee",
+            new UpdateTaskAssigneeRequest(bMember.UserId));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Assign_AsViewer_Returns403()
+    {
+        var owner = await NewTenantClientAsync();
+        var project = await CreateProjectAsync(owner, "Website");
+        var task = await CreateTaskReadAsync(owner, project.Id, "Build it");
+        var viewer = await AddMemberAsync(owner, TenantRole.Viewer);
+        var viewerClient = await ClientForAsync(viewer.Email);
+
+        var response = await viewerClient.PatchAsJsonAsync(
+            $"/api/projects/{project.Id}/tasks/{task.Id}/assignee",
+            new UpdateTaskAssigneeRequest(viewer.UserId));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]

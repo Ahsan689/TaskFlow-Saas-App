@@ -131,6 +131,25 @@ public sealed class TasksController : ControllerBase
         return updated is null ? NotFound() : Ok(updated);
     }
 
+    // Assign the task to a tenant member, or unassign it (null assignee). The assignee
+    // must belong to the current tenant; the service rejects anyone else with a
+    // DomainException the global handler turns into a 400.
+    [HttpPatch("{taskId:guid}/assignee")]
+    [Authorize(Policy = ApiPolicies.RequireMember)]
+    [ProducesResponseType(typeof(TaskDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateAssignee(
+        Guid projectId,
+        Guid taskId,
+        UpdateTaskAssigneeRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _tasks.UpdateAssigneeAsync(
+            projectId, taskId, request.AssigneeUserId, cancellationToken);
+        return updated is null ? NotFound() : Ok(updated);
+    }
+
     [HttpDelete("{taskId:guid}")]
     [Authorize(Policy = ApiPolicies.RequireMember)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
