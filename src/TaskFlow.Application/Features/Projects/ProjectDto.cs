@@ -13,14 +13,24 @@ public sealed record ProjectDto(
     string Name,
     string? Description,
     string Status,
+    int TaskCount,
+    int DoneCount,
+    int OverdueCount,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc)
 {
-    public static ProjectDto FromEntity(Project project) => new(
+    public static ProjectDto FromEntity(Project project, ProjectTaskCounts counts) => new(
         project.Id,
         project.Name,
         project.Description,
         project.Status.ToString(),
+        counts.Total,
+        counts.Done,
+        counts.Overdue,
         project.CreatedAtUtc,
         project.UpdatedAtUtc);
+
+    /// <summary>For a project with no tasks yet (e.g. just created): all counts zero.</summary>
+    public static ProjectDto FromEntity(Project project) =>
+        FromEntity(project, ProjectTaskCounts.Empty);
 }

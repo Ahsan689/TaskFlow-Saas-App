@@ -5,6 +5,29 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Project task counts (backend)
+
+**Decision.** `ProjectDto` gains `TaskCount`, `DoneCount` and `OverdueCount` so the
+projects list can show progress. The list endpoint fills them with **one grouped query**
+over the (tenant-filtered) `Tasks` table — `GROUP BY ProjectId` with conditional counts —
+rather than a query per project (no N+1); single-project responses (`Get`/`Update`) use a
+one-group query, and `Create` returns zeros since a new project has no tasks. "Overdue"
+means due before today and not Done, where today is `DateOnly.FromDateTime(TimeProvider
+.GetUtcNow())` — the same injectable clock the rest of the app uses.
+
+**Why.** The counts are a read-model concern, cheapest to compute in the database next to
+the data. Grouping once keeps the list O(1) queries regardless of project count. Reusing
+`TimeProvider` keeps the overdue rule testable with a fixed clock, matching the auth and
+interceptor code. Counts come through the global query filter, so they inherently reflect
+only the current tenant's tasks (covered by a unit and an integration test).
+
+**Trade-off.** Overdue uses the server's **UTC** day, which can differ from a viewer's
+local day by up to one at the boundary. Accepted for a roll-up badge; the per-task overdue
+highlight on the detail page still uses the browser's local day. Revisit if per-tenant time
+zones are introduced.
+
+---
+
 ## 2026-12-29 — Task due-date sort (frontend)
 
 **Decision.** The task list gains a sort control next to the filters: "Newest first"
