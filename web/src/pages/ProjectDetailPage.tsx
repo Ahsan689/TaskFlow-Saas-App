@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthContext';
 import { createTaskSchema } from '../auth/schemas';
 import { api, ApiError } from '../lib/api';
+import { useToast } from '../toast/ToastContext';
 import {
   UNASSIGNED,
   filterTasksByAssignee,
@@ -20,6 +21,7 @@ export function ProjectDetailPage() {
   const { projectId = '' } = useParams();
   const queryClient = useQueryClient();
   const { currentUser } = useAuth();
+  const toast = useToast();
 
   const projectQuery = useQuery({
     queryKey: ['project', projectId],
@@ -51,7 +53,6 @@ export function ProjectDetailPage() {
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
 
   const createTask = useMutation({
     mutationFn: (body: { title: string; description?: string; dueDate?: string }) =>
@@ -60,11 +61,10 @@ export function ProjectDetailPage() {
       setTitle('');
       setDescription('');
       setDueDate('');
-      setFormError(null);
       queryClient.invalidateQueries({ queryKey: ['tasks', projectId] });
     },
     onError: (err) => {
-      setFormError(
+      toast.error(
         err instanceof ApiError
           ? (err.firstFieldError ?? err.problem?.detail ?? err.message)
           : 'Could not create the task. Please try again.',
@@ -74,7 +74,6 @@ export function ProjectDetailPage() {
 
   function handleCreate(event: React.FormEvent) {
     event.preventDefault();
-    setFormError(null);
 
     const parsed = createTaskSchema.safeParse({
       title,
@@ -140,7 +139,6 @@ export function ProjectDetailPage() {
             Due date <span className="optional">(optional)</span>
             <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
           </label>
-          {formError && <p className="form-error">{formError}</p>}
           <button type="submit" disabled={createTask.isPending}>
             {createTask.isPending ? 'Adding…' : 'Add task'}
           </button>
