@@ -6,11 +6,13 @@ import { addMemberSchema } from '../auth/schemas';
 import { api, ApiError } from '../lib/api';
 import { ASSIGNABLE_ROLES, ROLE_VALUE, isAtLeast } from '../lib/roles';
 import type { TenantRoleName } from '../lib/roles';
+import { useToast } from '../toast/ToastContext';
 import type { MemberDto } from '../types';
 
 export function MembersPage() {
   const { currentUser, logout } = useAuth();
   const queryClient = useQueryClient();
+  const toast = useToast();
 
   // Only Admin+ may add, change roles, or remove. Viewers/Members see a read-only list.
   const canManage = currentUser ? isAtLeast(currentUser.role, 'Admin') : false;
@@ -26,7 +28,6 @@ export function MembersPage() {
   const [displayName, setDisplayName] = useState('');
   const [role, setRole] = useState<TenantRoleName>('Member');
   const [formError, setFormError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: ['members'] });
@@ -35,45 +36,46 @@ export function MembersPage() {
   const addMember = useMutation({
     mutationFn: (body: { email: string; password: string; displayName?: string; role: number }) =>
       api.post<MemberDto>('/api/members', body),
-    onSuccess: () => {
+    onSuccess: (member) => {
       setEmail('');
       setPassword('');
       setDisplayName('');
       setRole('Member');
       setFormError(null);
+      toast.success(`${member.email} added as ${member.role}.`);
       invalidate();
     },
     onError: (err) => {
-      if (err instanceof ApiError) {
-        if (err.status === 409) {
-          setFormError('That email address is already registered.');
-          return;
-        }
-        // 400: plan-limit (DomainException) or a field/password error.
-        setFormError(err.firstFieldError ?? err.problem?.detail ?? err.message);
-      } else {
-        setFormError('Could not add the member. Please try again.');
+      if (err instanceof ApiError && err.status === 409) {
+        toast.error('That email address is already registered.');
+        return;
       }
+      // 400: plan-limit (DomainException) or a field/password error.
+      toast.error(
+        err instanceof ApiError
+          ? (err.firstFieldError ?? err.problem?.detail ?? err.message)
+          : 'Could not add the member. Please try again.',
+      );
     },
   });
 
   const changeRole = useMutation({
     mutationFn: (vars: { userId: string; role: TenantRoleName }) =>
       api.put<MemberDto>(`/api/members/${vars.userId}/role`, { role: ROLE_VALUE[vars.role] }),
-    onSuccess: () => {
-      setActionError(null);
+    onSuccess: (member) => {
+      toast.success(`${member.email} is now ${member.role}.`);
       invalidate();
     },
-    onError: (err) => setActionError(roleActionError(err, 'change this member’s role')),
+    onError: (err) => toast.error(roleActionError(err, 'change this member’s role')),
   });
 
   const removeMember = useMutation({
     mutationFn: (userId: string) => api.del<void>(`/api/members/${userId}`),
     onSuccess: () => {
-      setActionError(null);
+      toast.success('Member removed.');
       invalidate();
     },
-    onError: (err) => setActionError(roleActionError(err, 'remove this member')),
+    onError: (err) => toast.error(roleActionError(err, 'remove this member')),
   });
 
   function handleAdd(event: React.FormEvent) {
@@ -164,7 +166,6 @@ export function MembersPage() {
         <h2>Your team</h2>
         {membersQuery.isLoading && <p>Loading…</p>}
         {membersQuery.isError && <p className="form-error">Could not load members.</p>}
-        {actionError && <p className="form-error">{actionError}</p>}
         {membersQuery.data && (
           <ul className="task-list">
             {membersQuery.data.map((member) => {

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProjectHeader } from './ProjectHeader';
 import { api } from '../lib/api';
+import { ToastProvider } from '../toast/ToastContext';
 import type { ProjectDto } from '../types';
 
 vi.mock('../lib/api', () => ({
@@ -27,9 +28,11 @@ function renderHeader() {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <ProjectHeader project={project} />
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter>
+          <ProjectHeader project={project} />
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }

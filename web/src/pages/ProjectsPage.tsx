@@ -4,11 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthContext';
 import { createProjectSchema } from '../auth/schemas';
 import { api, ApiError } from '../lib/api';
+import { useToast } from '../toast/ToastContext';
 import type { ProjectDto } from '../types';
 
 export function ProjectsPage() {
   const { logout } = useAuth();
   const queryClient = useQueryClient();
+  const toast = useToast();
 
   const projectsQuery = useQuery({
     queryKey: ['projects'],
@@ -18,30 +20,28 @@ export function ProjectsPage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
 
   const createMutation = useMutation({
     mutationFn: (body: { name: string; description?: string }) =>
       api.post<ProjectDto>('/api/projects', body),
-    onSuccess: () => {
+    onSuccess: (project) => {
       setName('');
       setDescription('');
-      setFormError(null);
+      toast.success(`Project “${project.name}” created.`);
       queryClient.invalidateQueries({ queryKey: ['projects'] });
     },
     onError: (err) => {
       // A plan-limit breach comes back as a 400 DomainException from the API.
-      if (err instanceof ApiError) {
-        setFormError(err.firstFieldError ?? err.problem?.detail ?? err.message);
-      } else {
-        setFormError('Could not create the project. Please try again.');
-      }
+      const message =
+        err instanceof ApiError
+          ? (err.firstFieldError ?? err.problem?.detail ?? err.message)
+          : 'Could not create the project. Please try again.';
+      toast.error(message);
     },
   });
 
   function handleCreate(event: React.FormEvent) {
     event.preventDefault();
-    setFormError(null);
 
     const parsed = createProjectSchema.safeParse({
       name,
@@ -88,7 +88,6 @@ export function ProjectsPage() {
               <span className="field-error">{fieldErrors.description}</span>
             )}
           </label>
-          {formError && <p className="form-error">{formError}</p>}
           <button type="submit" disabled={createMutation.isPending}>
             {createMutation.isPending ? 'Creating…' : 'Create project'}
           </button>

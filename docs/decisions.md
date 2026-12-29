@@ -5,6 +5,36 @@ Each entry: **what** we decided, **why**, and the **alternative** we rejected.
 
 ---
 
+## 2026-12-29 — Toast notifications (frontend)
+
+**Decision.** A small toast system (`toast/ToastContext.tsx`: `ToastProvider` +
+`useToast()` with `success`/`error`/`info`) renders a stacked, top-right viewport that
+auto-dismisses after ~4s and can be closed manually. Errors use `role="alert"` /
+`aria-live="assertive"`; success/info use `role="status"` / `polite`. The provider sits
+just inside the `ErrorBoundary` in `main.tsx`, so it is above the router and a toast
+survives navigation (e.g. the "Project deleted." toast shown as we redirect away).
+
+Mutations across the app now report through toasts: **success** on create/update/
+delete/assign/role-change/add-member, and **errors** (server/action failures) as error
+toasts. **Form field validation (zod) stays inline** next to the fields — it points at a
+specific input, which a transient toast cannot. The redundant inline "server error"
+state that duplicated these messages was removed from the pages/components.
+
+**Why.** Action feedback was previously silent (several mutations showed nothing) or
+buried in an inline line that was easy to miss and had no success case. A global toast
+is the standard pattern, is accessible via ARIA live regions, and keeps each component
+from hand-rolling its own status line. Keeping zod errors inline preserves field-level
+guidance.
+
+**Alternative considered.** A library (react-hot-toast / sonner). Rejected per the
+"explain and get approval before adding dependencies" rule — the need is small, and a
+~90-line context + CSS is clearer to own and teaches the pattern. Also considered
+success toasts on every status/assignee change; kept those as error-only (the dropdown
+already reflects the change) to avoid noise, with success toasts on the deliberate
+create/update/delete/member actions.
+
+---
+
 ## 2026-12-29 — Task assignee (frontend)
 
 **Decision.** Each task row gets an **Assignee** dropdown (next to the status
